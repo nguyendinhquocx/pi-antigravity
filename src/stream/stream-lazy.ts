@@ -19,7 +19,13 @@ import type * as streamModule from "./stream.js";
 // re-transform) the whole stream graph on every request.
 let streamModulePromise: Promise<typeof streamModule> | undefined;
 function loadStreamModule(): Promise<typeof streamModule> {
-  return (streamModulePromise ??= import("./stream.js"));
+  // Reset on rejection so a transient import failure stays retryable instead
+  // of poisoning the cache for the rest of the process.
+  streamModulePromise ??= import("./stream.js").catch((error) => {
+    streamModulePromise = undefined;
+    throw error;
+  });
+  return streamModulePromise;
 }
 
 export function streamAntigravityLazy(
@@ -32,17 +38,29 @@ export function streamAntigravityLazy(
     .then((m) => m.streamAntigravityInto(stream, model, context, options))
     .catch((error) => {
       // Import-time failure: the implementation never loaded, so nothing else
-      // can terminate this stream. Mirror the error event the implementation
-      // emits so callers see a terminal error instead of a hung stream.
+      // can terminate this stream. Mirror pi-ai's createSetupErrorMessage shape
+      // (role/api/provider/model/usage/timestamp all present) — Li persists the
+      // assistant message into the transcript, and a partial object would be
+      // dropped there instead of surfacing the provider error to the user.
       const message = error instanceof Error ? error.message : String(error);
-      // AssistantMessage's required provenance fields (role/api/provider/...) are
-      // unknowable when the implementation itself failed to load; downstream
-      // error rendering reads stopReason/errorMessage/content, which are set.
-      const errorOutput = {
+      const errorOutput: AssistantMessage = {
+        role: "assistant",
+        content: [],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
         stopReason: StopReason.Error,
         errorMessage: message,
-        content: [],
-      } as unknown as AssistantMessage;
+        timestamp: Date.now(),
+      };
       stream.push({ type: "error", reason: StopReason.Error, error: errorOutput });
       stream.end();
     });

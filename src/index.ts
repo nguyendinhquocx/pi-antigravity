@@ -33,7 +33,15 @@ import type { SavedPage } from "./web-fetch/index.js";
  */
 function cached<T>(load: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | undefined;
-  return () => (pending ??= load());
+  return () => {
+    // Reset on rejection so a transient import failure stays retryable instead
+    // of poisoning the cache for the rest of the process.
+    pending ??= load().catch((error) => {
+      pending = undefined;
+      throw error;
+    });
+    return pending;
+  };
 }
 
 const loadImages = cached(() => import("./image/native.js"));

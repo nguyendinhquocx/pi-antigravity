@@ -15,11 +15,19 @@ import type * as piCodingAgentModule from "@earendil-works/pi-coding-agent";
 // Cache the lazy module per process (jiti moduleCache:false would re-execute
 // the image graph + host SDK re-entry on every call otherwise).
 let modulesPromise: Promise<[typeof imageToolsModule, typeof piCodingAgentModule]> | undefined;
+// NOTE: this cache is per extension entry — the command world (src/index.ts)
+// and this tool world load the same specifiers through separate jiti instances
+// (moduleCache:false). Any module-scope cache added inside these graphs must
+// go through runtime-state.ts sharedState, or the two worlds will drift.
 function loadModules() {
-  return (modulesPromise ??= Promise.all([
+  modulesPromise ??= Promise.all([
     import("../image/index.js"),
     import("@earendil-works/pi-coding-agent"),
-  ]));
+  ]).catch((error) => {
+    modulesPromise = undefined; // transient import failures stay retryable
+    throw error;
+  });
+  return modulesPromise;
 }
 
 export default function (pi: ExtensionAPI): void {

@@ -1,4 +1,5 @@
 import { antigravityEnv } from "./util.js";
+import { sharedState } from "../runtime-state.js";
 
 /**
  * Node's built-in fetch keeps an idle socket for only 4 seconds unless the server
@@ -22,8 +23,14 @@ const PREWARM_TIMEOUT_MS = 5_000;
 /** `dispatcher` is an undici extension to RequestInit that Node's fetch honours. */
 type DispatcherInit = RequestInit & { dispatcher?: unknown };
 
-let dispatcherPromise: Promise<unknown> | undefined;
-let prewarmStarted = false;
+// Transport state must survive across jiti module instances (moduleCache:false
+// re-executes lazily imported modules): stream, commands and tools each load
+// this file from their own lazy graph, and a per-instance dispatcher would
+// split the provider's keep-alive connection pool instead of sharing one.
+const transportState = sharedState("httpTransport", () => ({
+  dispatcherPromise: undefined as Promise<unknown> | undefined,
+  prewarmStarted: false,
+}));
 
 function hasProxyConfiguration(): boolean {
   return ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"].some(
@@ -32,7 +39,7 @@ function hasProxyConfiguration(): boolean {
 }
 
 async function getDispatcher(): Promise<unknown> {
-  dispatcherPromise ??= (async () => {
+  transportState.dispatcherPromise ??= (async () => {
     // Pi configures a proxy-aware global dispatcher. Passing a private Agent here
     // would bypass it and make Antigravity requests connect directly instead.
     if (antigravityEnv("NO_KEEPALIVE") === "1" || hasProxyConfiguration()) {
@@ -58,7 +65,7 @@ async function getDispatcher(): Promise<unknown> {
       return undefined;
     }
   })();
-  return dispatcherPromise;
+  return transportState.dispatcherPromise;
 }
 
 /** fetch() bound to this provider's keep-alive connection pool when available. */
@@ -79,8 +86,8 @@ export async function antigravityFetch(
  */
 export function prewarmConnection(url: string): void {
   if (antigravityEnv("NO_PREWARM") === "1") return;
-  if (prewarmStarted) return;
-  prewarmStarted = true;
+  if (transportState.prewarmStarted) return;
+  transportState.prewarmStarted = true;
   void (async () => {
     try {
       const res = await antigravityFetch(url, {

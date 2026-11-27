@@ -1889,6 +1889,8 @@ export async function streamResponse(
  * first-ever request for that turn, anything above is a retry — pi's
  * auto-retry, a manual /retry, or our own empty-response loop.
  */
+// Single import path only (streamModulePromise): safe as module scope.
+// If stream.js ever gets a second import path, move this to runtime-state.ts.
 const turnRequestNonces = new Map<string, number>();
 
 /**
