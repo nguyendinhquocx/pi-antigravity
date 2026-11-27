@@ -7,7 +7,9 @@ import {
   ANTIGRAVITY_ROUTING as BOOTSTRAP_ROUTING,
   getCurrentAntigravityModels,
   getCurrentAntigravityRouting,
+  isBootstrapCatalog,
 } from "./catalog.js";
+import { sharedState } from "../runtime-state.js";
 
 export { PROVIDER_ID, PROVIDER_NAME };
 
@@ -83,7 +85,7 @@ export function getMaxOutputTokens(modelId: string, runtimeModel?: string): numb
   const currentModels = getCurrentAntigravityModels();
   // Refreshed (and restored) catalog limits take precedence over static defaults.
   const discovered = currentModels.find((model) => model.id === modelId);
-  if (currentModels !== BOOTSTRAP_MODELS && discovered) return discovered.maxTokens;
+  if (!isBootstrapCatalog() && discovered) return discovered.maxTokens;
   if (runtimeModel && RUNTIME_MAX_OUTPUT_TOKENS[runtimeModel] !== undefined) {
     return RUNTIME_MAX_OUTPUT_TOKENS[runtimeModel];
   }
@@ -123,11 +125,7 @@ export function getAntigravityRequestModelId(modelId: string, effort: string | u
   const currentRouting = getCurrentAntigravityRouting();
   // A selected model can outlive a catalog refresh (for example in a resumed
   // session). Do not resurrect a retired route from the bootstrap catalog.
-  if (
-    getCurrentAntigravityModels() !== BOOTSTRAP_MODELS &&
-    !currentRouting[modelId] &&
-    BOOTSTRAP_ROUTING[modelId]
-  ) {
+  if (!isBootstrapCatalog() && !currentRouting[modelId] && BOOTSTRAP_ROUTING[modelId]) {
     throw new Error(
       `Antigravity model ${modelId} is absent from the current catalog. Next: run /antigravity.refresh and select an available model.`,
     );
@@ -168,7 +166,7 @@ export function getAntigravityRequestModelId(modelId: string, effort: string | u
  */
 export function getFallbackRuntimeModel(runtimeModel: string, effort?: string): string | undefined {
   const fallback = legacyFallbackRuntimeModel(runtimeModel, effort);
-  if (!fallback || getCurrentAntigravityModels() === BOOTSTRAP_MODELS) return fallback;
+  if (!fallback || isBootstrapCatalog()) return fallback;
   // Compatibility fallbacks are only valid while the backend still advertises
   // their runtime ID. Never downgrade into a retired Flash generation.
   return Object.values(getCurrentAntigravityRouting()).some((route) =>
@@ -329,7 +327,9 @@ export const ANTIGRAVITY_MODEL_ENUM: Record<string, string> = {
   "gpt-oss-120b-medium": "MODEL_OPENAI_GPT_OSS_120B_MEDIUM",
 };
 
-const modelEnumCache = new Map<string, string>();
+// Model enum cache must survive across jiti module instances (stream, client
+// discovery and commands may each hold their own module copy).
+const modelEnumCache = sharedState("modelEnums", () => new Map<string, string>());
 
 /** Register dynamically discovered model enum (e.g. from fetchAvailableModels). */
 export function registerModelEnum(wireModelId: string, modelEnum: string): void {

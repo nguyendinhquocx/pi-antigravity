@@ -7,6 +7,18 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { isExtraToolEnabled } from "../utils/util.js";
 import type { SavedPage } from "../web-fetch/index.js";
+import type * as webFetchModule from "../web-fetch/index.js";
+import type * as securityModule from "../utils/security.js";
+
+// Cache the lazy module per process (jiti moduleCache:false would re-execute
+// the crawler/markdown graph on every call otherwise).
+let modulesPromise: Promise<[typeof webFetchModule, typeof securityModule]> | undefined;
+function loadModules() {
+  return (modulesPromise ??= Promise.all([
+    import("../web-fetch/index.js"),
+    import("../utils/security.js"),
+  ]));
+}
 
 export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
   if (!isExtraToolEnabled("FETCH")) return;
@@ -28,8 +40,7 @@ export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
       if (signal?.aborted) throw new Error("Web fetch aborted");
       // Heavy crawler/markdown graph (turndown, domino) loads on first call.
-      const webFetch = await import("../web-fetch/index.js");
-      const { redactSecrets } = await import("../utils/security.js");
+      const [webFetch, { redactSecrets }] = await loadModules();
       const maxChars = webFetch.resolveMaxChars();
       try {
         const url = webFetch.validateFetchTarget(params.url);

@@ -9,6 +9,18 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { DEFAULT_IMAGE_MODEL, IMAGE_ASPECT_RATIOS } from "../constants.js";
 import { extraToolExposure, isExtraToolEnabled } from "../utils/util.js";
+import type * as imageToolsModule from "../image/index.js";
+import type * as piCodingAgentModule from "@earendil-works/pi-coding-agent";
+
+// Cache the lazy module per process (jiti moduleCache:false would re-execute
+// the image graph + host SDK re-entry on every call otherwise).
+let modulesPromise: Promise<[typeof imageToolsModule, typeof piCodingAgentModule]> | undefined;
+function loadModules() {
+  return (modulesPromise ??= Promise.all([
+    import("../image/index.js"),
+    import("@earendil-works/pi-coding-agent"),
+  ]));
+}
 
 export default function (pi: ExtensionAPI): void {
   if (!isExtraToolEnabled("IMAGE")) return;
@@ -55,10 +67,7 @@ export default function (pi: ExtensionAPI): void {
         throw new Error("No Antigravity credentials. Run /login antigravity first.");
       }
       // Image SDK graph loads on first call, not at extension start.
-      const [{ generateAntigravityImage }, piCodingAgent] = await Promise.all([
-        import("../image/index.js"),
-        import("@earendil-works/pi-coding-agent"),
-      ]);
+      const [{ generateAntigravityImage }, piCodingAgent] = await loadModules();
       const { detectSupportedImageMimeTypeFromFile } = piCodingAgent;
       const inputImages = [];
       const MAX_REFERENCE_IMAGES = 4;

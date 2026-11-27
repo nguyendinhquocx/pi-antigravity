@@ -8,6 +8,7 @@
 
 import type { AntigravityModelConfig, AntigravityRouting } from "../types/types.js";
 import type { AntigravityCatalog } from "./grouping.js";
+import { sharedState } from "../runtime-state.js";
 
 /**
  * Public selectable model IDs → backend request model IDs by thinking effort.
@@ -290,27 +291,48 @@ export const ANTIGRAVITY_MODELS: AntigravityModelConfig[] = [
   },
 ];
 
-let currentModels: AntigravityModelConfig[] = ANTIGRAVITY_MODELS;
-let currentRouting: Record<string, AntigravityRouting> = { ...ANTIGRAVITY_ROUTING };
+// Catalog state must live across jiti module instances (moduleCache:false
+// re-executes lazily imported modules): stream.ts, discovery and commands may
+// run in different instances but must see the same last-known-good catalog.
+// `isBootstrap` marks that no refresh has been applied yet in ANY instance —
+// bootstrap object identity is not comparable across instances.
+type CatalogState = {
+  models: AntigravityModelConfig[];
+  routing: Record<string, AntigravityRouting>;
+  isBootstrap: boolean;
+};
+
+const state = sharedState<CatalogState>("catalog", () => ({
+  models: ANTIGRAVITY_MODELS,
+  routing: { ...ANTIGRAVITY_ROUTING },
+  isBootstrap: true,
+}));
 
 export function getCurrentAntigravityModels(): AntigravityModelConfig[] {
-  return currentModels;
+  return state.models;
 }
 
 export function getCurrentAntigravityRouting(): Record<string, AntigravityRouting> {
-  return currentRouting;
+  return state.routing;
 }
 
 export function getCurrentAntigravityCatalog(): AntigravityCatalog {
-  return { models: currentModels, routing: currentRouting };
+  return { models: state.models, routing: state.routing };
+}
+
+/** True until a refresh has been applied in this process (any module instance). */
+export function isBootstrapCatalog(): boolean {
+  return state.isBootstrap;
 }
 
 export function applyAntigravityCatalog(catalog: AntigravityCatalog): void {
-  currentModels = catalog.models;
-  currentRouting = catalog.routing;
+  state.models = catalog.models;
+  state.routing = catalog.routing;
+  state.isBootstrap = false;
 }
 
 export function resetAntigravityCatalogForTests(): void {
-  currentModels = ANTIGRAVITY_MODELS;
-  currentRouting = { ...ANTIGRAVITY_ROUTING };
+  state.models = ANTIGRAVITY_MODELS;
+  state.routing = { ...ANTIGRAVITY_ROUTING };
+  state.isBootstrap = true;
 }

@@ -25,6 +25,30 @@ import type { MultiAccountUsage } from "./usage/index.js";
 import type { SavedPage } from "./web-fetch/index.js";
 
 /**
+ * Cache lazy module loads per process. Li's extension jiti runs with
+ * moduleCache:false and rewrites dynamic import() to jitiImport — without this
+ * cache every handler call would re-execute (re-transform) the whole module
+ * graph AND re-initialize module scope. With the cache the graph loads exactly
+ * once; cross-instance state consistency is handled by runtime-state.ts.
+ */
+function cached<T>(load: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return () => (pending ??= load());
+}
+
+const loadImages = cached(() => import("./image/native.js"));
+const loadAuth = cached(() => import("./auth/index.js"));
+const loadUsage = cached(() => import("./usage/index.js"));
+const loadDiagnostics = cached(() => import("./diagnostics/index.js"));
+const loadModels = cached(() => import("./models/index.js"));
+const loadImageTools = cached(() => import("./image/index.js"));
+const loadSearch = cached(() => import("./search/index.js"));
+const loadWebFetch = cached(() => import("./web-fetch/index.js"));
+const loadCredits = cached(() => import("./utils/credits.js"));
+const loadSecurity = cached(() => import("./utils/security.js"));
+const loadEnterprise = cached(() => import("./client/enterprise.js"));
+
+/**
  * Pi's interactive `notify` writes into the chat transcript. `console.log` in that
  * mode prints to the raw terminal and paints over the TUI. Use one channel only.
  */
@@ -51,13 +75,13 @@ const generateAntigravityImagesLazy: typeof generateAntigravityImagesType = (
   model,
   context,
   options,
-) => import("./image/native.js").then((m) => m.generateAntigravityImages(model, context, options));
+) => loadImages().then((m) => m.generateAntigravityImages(model, context, options));
 const generateAntigravityImages = generateAntigravityImagesLazy;
 
 async function loginAndRemember(
   ...args: Parameters<typeof loginAntigravity>
 ): ReturnType<typeof loginAntigravity> {
-  const auth = await import("./auth/index.js");
+  const auth = await loadAuth();
   const credentials = await auth.loginAntigravity(...args);
   auth.rememberAccount(credentials);
   return credentials;
@@ -66,7 +90,7 @@ async function loginAndRemember(
 async function refreshAndRemember(
   credentials: Parameters<typeof refreshAntigravityToken>[0],
 ): ReturnType<typeof refreshAntigravityToken> {
-  const auth = await import("./auth/index.js");
+  const auth = await loadAuth();
   const refreshed = await auth.refreshAntigravityToken(credentials);
   auth.updateRememberedAccount(credentials, refreshed);
   return refreshed;
@@ -79,7 +103,7 @@ async function withUsage(
   fn: (usage: Awaited<ReturnType<typeof fetchAccountUsage>>) => string,
 ): Promise<void> {
   try {
-    const usage = await import("./usage/index.js");
+    const usage = await loadUsage();
     const apiKey = await usage.resolveApiKeyFromContext(ctx);
     if (!apiKey) {
       emitCommandOutput(
@@ -90,7 +114,7 @@ async function withUsage(
       return;
     }
     if (ctx.hasUI) ctx.ui.notify("Fetching Antigravity usage…", "info");
-    const { runWithDiagnostics } = await import("./diagnostics/index.js");
+    const { runWithDiagnostics } = await loadDiagnostics();
     const report = await runWithDiagnostics(() => usage.fetchAccountUsage(apiKey));
     emitCommandOutput(ctx, fn(report));
   } catch (error) {
@@ -109,7 +133,7 @@ async function withMultiAccountUsage(
   format: (report: MultiAccountUsage) => string,
 ): Promise<void> {
   try {
-    const usage = await import("./usage/index.js");
+    const usage = await loadUsage();
     const apiKey = await usage.resolveApiKeyFromContext(ctx);
     if (!apiKey) {
       emitCommandOutput(
@@ -120,7 +144,7 @@ async function withMultiAccountUsage(
       return;
     }
     if (ctx.hasUI) ctx.ui.notify("Fetching Antigravity usage for all linked accounts…", "info");
-    const { runWithDiagnostics } = await import("./diagnostics/index.js");
+    const { runWithDiagnostics } = await loadDiagnostics();
     const report = await runWithDiagnostics(() => usage.fetchMultiAccountUsage(apiKey));
     emitCommandOutput(ctx, format(report));
   } catch (error) {
@@ -195,7 +219,7 @@ export default function (pi: ExtensionAPI): void {
     api: ANTIGRAVITY_API,
     models: [...initialCatalog.models, ...ANTIGRAVITY_IMAGE_MODELS],
     refreshModels: async (context: Parameters<typeof refreshAntigravityModels>[0]) => {
-      const models = await import("./models/index.js");
+      const models = await loadModels();
       const refreshed = await models.refreshAntigravityModels(context);
       return [...refreshed, ...ANTIGRAVITY_IMAGE_MODELS];
     },
@@ -226,7 +250,7 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Show quota for every linked Antigravity account (paid buckets, family estimates for free tier)",
     handler: async (_args, ctx) => {
-      const { formatMultiAccountUsage } = await import("./usage/index.js");
+      const { formatMultiAccountUsage } = await loadUsage();
       await withMultiAccountUsage(ctx, formatMultiAccountUsage);
     },
   });
@@ -235,7 +259,7 @@ export default function (pi: ExtensionAPI): void {
     description: "List Antigravity runtime models + remaining pool fraction",
     handler: async (args, ctx) => {
       const all = /\ball\b/i.test(args || "");
-      const { formatModelsList } = await import("./usage/index.js");
+      const { formatModelsList } = await loadUsage();
       await withUsage(ctx, (usage) => formatModelsList(usage, { all }));
     },
   });
@@ -245,7 +269,7 @@ export default function (pi: ExtensionAPI): void {
     handler: async (args, ctx) => {
       const command = args.trim();
       try {
-        const auth = await import("./auth/index.js");
+        const auth = await loadAuth();
         if (command.startsWith("switch ")) {
           const account = await auth.activateAccount(command.slice("switch ".length));
           emitCommandOutput(
@@ -292,7 +316,7 @@ export default function (pi: ExtensionAPI): void {
       const mode = args.trim().toLowerCase();
       try {
         if (mode === "on" || mode === "enable" || mode === "true" || mode === "1") {
-          const { setCreditsEnabled } = await import("./utils/credits.js");
+          const { setCreditsEnabled } = await loadCredits();
           setCreditsEnabled(true);
           emitCommandOutput(
             ctx,
@@ -302,7 +326,7 @@ export default function (pi: ExtensionAPI): void {
           return;
         }
         if (mode === "off" || mode === "disable" || mode === "false" || mode === "0") {
-          const { setCreditsEnabled } = await import("./utils/credits.js");
+          const { setCreditsEnabled } = await loadCredits();
           setCreditsEnabled(false);
           emitCommandOutput(
             ctx,
@@ -312,8 +336,8 @@ export default function (pi: ExtensionAPI): void {
           return;
         }
 
-        const { getCreditsStatus } = await import("./utils/credits.js");
-        const usage = await import("./usage/index.js");
+        const { getCreditsStatus } = await loadCredits();
+        const usage = await loadUsage();
         const apiKey = await usage.resolveApiKeyFromContext(ctx);
         const status = getCreditsStatus();
 
@@ -358,7 +382,7 @@ export default function (pi: ExtensionAPI): void {
   pi.registerCommand("antigravity.refresh", {
     description: "Force refresh Antigravity dynamic model catalog",
     handler: async (_args, ctx) => {
-      const usage = await import("./usage/index.js");
+      const usage = await loadUsage();
       const apiKey = await usage.resolveApiKeyFromContext(ctx);
       if (!apiKey) {
         emitCommandOutput(
@@ -379,7 +403,7 @@ export default function (pi: ExtensionAPI): void {
             throw result.errors.get(PROVIDER_ID)!;
           }
         } else {
-          const models = await import("./models/index.js");
+          const models = await loadModels();
           const discovered = await models.discoverAntigravityModels(apiKey);
           const next = models.resolvedCatalog(discovered, getCurrentAntigravityCatalog());
           if (discovered.models.length > 0) {
@@ -398,7 +422,7 @@ export default function (pi: ExtensionAPI): void {
           "info",
         );
       } catch (error) {
-        const { redactSecrets } = await import("./utils/security.js");
+        const { redactSecrets } = await loadSecurity();
         const msg = error instanceof Error ? error.message : String(error);
         emitCommandOutput(ctx, `Antigravity model refresh failed: ${redactSecrets(msg)}`, "error");
       }
@@ -409,11 +433,11 @@ export default function (pi: ExtensionAPI): void {
     description: "Show sanitized Antigravity provider diagnostics",
     handler: async (_args, ctx) => {
       const [diagnostics, auth, credits, enterprise, security] = await Promise.all([
-        import("./diagnostics/index.js"),
-        import("./auth/index.js"),
-        import("./utils/credits.js"),
-        import("./client/enterprise.js"),
-        import("./utils/security.js"),
+        loadDiagnostics(),
+        loadAuth(),
+        loadCredits(),
+        loadEnterprise(),
+        loadSecurity(),
       ]);
       const d = diagnostics.getLastDiagnostics();
       const accounts = auth.listAccounts();
@@ -450,10 +474,7 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Generate an image via Antigravity (usage: /antigravity.image [--ratio 16:9] <prompt>)",
     handler: async (args, ctx) => {
-      const [imageTools, security] = await Promise.all([
-        import("./image/index.js"),
-        import("./utils/security.js"),
-      ]);
+      const [imageTools, security] = await Promise.all([loadImageTools(), loadSecurity()]);
       const parsed = imageTools.parseImageCommandArgs(args || "");
       if (!parsed.prompt) {
         emitCommandOutput(
@@ -464,7 +485,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
       try {
-        const usage = await import("./usage/index.js");
+        const usage = await loadUsage();
         const apiKey = await usage.resolveApiKeyFromContext(ctx);
         if (!apiKey) {
           emitCommandOutput(
@@ -499,10 +520,7 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Search the web via Antigravity Grounding (usage: /antigravity.search [--thinking] [--url <url>] <query>)",
     handler: async (args, ctx) => {
-      const [search, security] = await Promise.all([
-        import("./search/index.js"),
-        import("./utils/security.js"),
-      ]);
+      const [search, security] = await Promise.all([loadSearch(), loadSecurity()]);
       const parsed = search.parseSearchCommandArgs(args || "");
       if (!parsed.query) {
         emitCommandOutput(
@@ -513,7 +531,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
       try {
-        const usage = await import("./usage/index.js");
+        const usage = await loadUsage();
         const apiKey = await usage.resolveApiKeyFromContext(ctx);
         if (!apiKey) {
           emitCommandOutput(
@@ -546,10 +564,7 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Read a public web page via the Antigravity crawler (usage: /antigravity.fetch [--raw] <url>)",
     handler: async (args, ctx) => {
-      const [webFetch, security] = await Promise.all([
-        import("./web-fetch/index.js"),
-        import("./utils/security.js"),
-      ]);
+      const [webFetch, security] = await Promise.all([loadWebFetch(), loadSecurity()]);
       const parsed = webFetch.parseFetchCommandArgs(args || "");
       if (!parsed.url) {
         emitCommandOutput(ctx, "Usage: /antigravity.fetch [--raw] <url>", "warning");
@@ -557,7 +572,7 @@ export default function (pi: ExtensionAPI): void {
       }
       try {
         const url = webFetch.validateFetchTarget(parsed.url);
-        const usage = await import("./usage/index.js");
+        const usage = await loadUsage();
         const apiKey = await usage.resolveApiKeyFromContext(ctx);
         if (!apiKey) {
           emitCommandOutput(

@@ -13,6 +13,7 @@ import {
 // Namespace import: transcript helpers exist on pi-ai >= 0.86; resolved at runtime.
 import * as piAi from "@earendil-works/pi-ai";
 import { apiKeyFor, loadAccountStore } from "../auth/accounts.js";
+import { sharedState } from "../runtime-state.js";
 import {
   failoverToNextAccountInMemory,
   markAccountRateLimited,
@@ -131,7 +132,9 @@ const SYSTEM_INSTRUCTION_PART_LIMIT = 126;
  */
 const NEUTRAL_OPENER = "You are a coding agent helping the user with their project.";
 
-let toolCallCounter = 0;
+// Tool-call fallback counter: shared across jiti module instances so ids stay
+// unique no matter which instance sanitizes the call.
+const toolCallCounter = sharedState("streamToolCallCounter", () => ({ value: 0 }));
 
 /**
  * Google soft-blocks requests whose system instruction matches third-party client
@@ -158,7 +161,7 @@ function sanitizeSystemInstructionText(text: string): string {
 function sanitizeToolCallId(id: string, fallbackName?: string): string {
   const cleaned = id.replace(/[^a-zA-Z0-9_-]/g, "_");
   const capped = cleaned.slice(0, 64);
-  return capped || `${fallbackName || "tool"}_${++toolCallCounter}`;
+  return capped || `${fallbackName || "tool"}_${++toolCallCounter.value}`;
 }
 
 function toolCallIdNeeded(modelId: string, runtimeModel: string): boolean {

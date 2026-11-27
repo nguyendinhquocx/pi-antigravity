@@ -14,6 +14,7 @@ import { antigravityEnv, asString, isRecord } from "../utils/util.js";
 import { antigravityFetch } from "../utils/http.js";
 import { registerDiscoveredModelEnums, registerModelEnum } from "../models/models.js";
 import { DEFAULT_ENDPOINT } from "../constants.js";
+import { sharedState } from "../runtime-state.js";
 
 export { DEFAULT_ENDPOINT };
 export const ENDPOINT_FALLBACKS = [
@@ -23,17 +24,32 @@ export const ENDPOINT_FALLBACKS = [
 ];
 
 const PROJECT_CACHE_TTL_MS = 30 * 60 * 1000;
-const projectCache = new Map<string, { projectId: string | undefined; expiresAt: number }>();
+// Caches must survive across jiti module instances (moduleCache:false):
+// discovery from one path should be reused by stream/image/search from another.
+const clientCaches = sharedState(
+  "clientCaches",
+  () =>
+    ({
+      project: new Map<string, { projectId: string | undefined; expiresAt: number }>(),
+      model: new Map<string, { result: DynamicModelInfo | undefined; expiresAt: number }>(),
+      inFlightModelLookups: new Map<string, Promise<DynamicModelInfo | undefined>>(),
+    }) satisfies {
+      project: Map<string, { projectId: string | undefined; expiresAt: number }>;
+      model: Map<string, { result: DynamicModelInfo | undefined; expiresAt: number }>;
+      inFlightModelLookups: Map<string, Promise<DynamicModelInfo | undefined>>;
+    },
+);
+const projectCache = clientCaches.project;
 
 const MODEL_CACHE_TTL_MS = 30 * 60 * 1000;
-const modelCache = new Map<string, { result: DynamicModelInfo | undefined; expiresAt: number }>();
+const modelCache = clientCaches.model;
 
 /** Metadata lookups (project/model discovery) must be fast; a stalled endpoint should
  * fall through to the next candidate instead of hanging the whole request. */
 const DISCOVERY_TIMEOUT_MS = 8000;
 
 /** In-flight de-dupe: concurrent requests for the same (token, project, model) share one probe. */
-const inFlightModelLookups = new Map<string, Promise<DynamicModelInfo | undefined>>();
+const inFlightModelLookups = clientCaches.inFlightModelLookups;
 
 /** UUID-shaped stable id from a seed (account email preferred over cwd). */
 export { stableProjectId, defaultProjectId } from "../auth/api-key.js";

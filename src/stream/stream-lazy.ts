@@ -12,6 +12,15 @@ import {
 } from "@earendil-works/pi-ai";
 import type { AntigravityStreamOptions } from "../types/types.js";
 import { StopReason } from "../types/enums.js";
+import type * as streamModule from "./stream.js";
+
+// Cache the implementation module per process: Li's extension jiti runs with
+// moduleCache:false, so an uncached dynamic import would re-execute (and
+// re-transform) the whole stream graph on every request.
+let streamModulePromise: Promise<typeof streamModule> | undefined;
+function loadStreamModule(): Promise<typeof streamModule> {
+  return (streamModulePromise ??= import("./stream.js"));
+}
 
 export function streamAntigravityLazy(
   model: Model<Api>,
@@ -19,7 +28,7 @@ export function streamAntigravityLazy(
   options?: AntigravityStreamOptions,
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
-  void import("./stream.js")
+  void loadStreamModule()
     .then((m) => m.streamAntigravityInto(stream, model, context, options))
     .catch((error) => {
       // Import-time failure: the implementation never loaded, so nothing else

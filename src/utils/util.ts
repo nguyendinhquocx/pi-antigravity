@@ -3,6 +3,7 @@ import { getModelEnum } from "../models/models.js";
 
 export { antigravityEnv } from "../constants.js";
 import { antigravityEnv } from "../constants.js";
+import { sharedState } from "../runtime-state.js";
 
 /**
  * Whether a model-facing extra tool (`google_search`, `read_url_content`,
@@ -95,10 +96,12 @@ export function toInt64SessionId(seed?: string): string {
   return String(new DataView(bytes.buffer, bytes.byteOffset, 8).getBigInt64(0, true));
 }
 
-const sessionTrajectoryMap = new Map<
-  string,
-  { conversationId: string; trajectoryId: string; sessionId: string }
->();
+// Trajectory continuity must survive across jiti module instances: a session
+// resolved by one request path (stream) must map to the same ids later.
+const sessionTrajectoryMap = sharedState(
+  "sessionTrajectoryMap",
+  () => new Map<string, { conversationId: string; trajectoryId: string; sessionId: string }>(),
+);
 
 /**
  * Resolve deterministic IDs from an explicit session ID or the first message's seed.

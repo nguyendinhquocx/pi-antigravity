@@ -4,6 +4,7 @@ import type { ModelFamily } from "../models/family.js";
 import type { AntigravityApiKey } from "../types/types.js";
 import { apiKeyFor, ensureFresh, loadAccountStore, saveAccountStore } from "./accounts.js";
 import type { AccountsFile, StoredAccount } from "./accounts.js";
+import { sharedState } from "../runtime-state.js";
 
 /**
  * Smart multi-account balancer.
@@ -21,12 +22,21 @@ const TOKEN_FAIL_COOLDOWN_MS = 30 * 60 * 1000;
 /** Score gap below which two accounts count as equal and round-robin takes over. */
 const SCORE_TIE_EPSILON = 0.02;
 
-/** accountId -> blacklist expiry (ms epoch). Accounts dinged by 429s or dead refresh tokens. */
-const rateLimitedAccounts = new Map<string, number>();
-/** accountId -> dispatch sequence. Monotonic counter (not wall clock) so round-robin
- * still rotates for burst requests landing in the same millisecond. */
-const lastDispatchedAt = new Map<string, number>();
-let dispatchSequence = 0;
+// Balancer state must survive across jiti module instances (moduleCache:false
+// re-executes lazily imported modules): rate-limit blacklists recorded by one
+// request path must be visible to the next dispatch in another instance.
+type BalancerState = {
+  rateLimitedAccounts: Map<string, number>;
+  lastDispatchedAt: Map<string, number>;
+  dispatchSequence: number;
+};
+
+const balancerState = sharedState<BalancerState>("balancer", () => ({
+  rateLimitedAccounts: new Map<string, number>(),
+  lastDispatchedAt: new Map<string, number>(),
+  dispatchSequence: 0,
+}));
+const { rateLimitedAccounts, lastDispatchedAt } = balancerState;
 
 export function markAccountRateLimited(
   accountId: string,
@@ -49,7 +59,7 @@ export function isAccountAvailable(accountId: string): boolean {
 export function resetBalancerState(): void {
   rateLimitedAccounts.clear();
   lastDispatchedAt.clear();
-  dispatchSequence = 0;
+  balancerState.dispatchSequence = 0;
 }
 
 // --- Quota cache (written by costats into %LOCALAPPDATA%\quoc-ai-usage) ---
@@ -96,7 +106,7 @@ function lastDispatch(accountId: string): number {
 }
 
 function stampDispatch(accountId: string): void {
-  lastDispatchedAt.set(accountId, ++dispatchSequence);
+  lastDispatchedAt.set(accountId, ++balancerState.dispatchSequence);
 }
 
 /**
@@ -192,10 +202,7 @@ export async function selectBestAccountForFamily(
       markAccountRateLimited(candidate.account.accountId, TOKEN_FAIL_COOLDOWN_MS);
       continue;
     }
-    if (
-      fresh.access !== candidate.account.access ||
-      fresh.expires !== candidate.account.expires
-    ) {
+    if (fresh.access !== candidate.account.access || fresh.expires !== candidate.account.expires) {
       store.accounts[fresh.accountId] = fresh;
       try {
         const latest = loadAccountStore();

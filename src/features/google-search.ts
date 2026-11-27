@@ -6,6 +6,18 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { extraToolExposure, isExtraToolEnabled } from "../utils/util.js";
+import type * as searchModule from "../search/index.js";
+import type * as securityModule from "../utils/security.js";
+
+// Cache the lazy module per process (jiti moduleCache:false would re-execute
+// the search graph on every call otherwise).
+let modulesPromise: Promise<[typeof searchModule, typeof securityModule]> | undefined;
+function loadModules() {
+  return (modulesPromise ??= Promise.all([
+    import("../search/index.js"),
+    import("../utils/security.js"),
+  ]));
+}
 
 export default function (pi: ExtensionAPI): void {
   if (!isExtraToolEnabled("SEARCH")) return;
@@ -50,10 +62,7 @@ export default function (pi: ExtensionAPI): void {
         details: {},
       });
       // Heavy transport/search graph loads on first call, not at extension start.
-      const [{ executeAntigravitySearch }, { redactSecrets }] = await Promise.all([
-        import("../search/index.js"),
-        import("../utils/security.js"),
-      ]);
+      const [{ executeAntigravitySearch }, { redactSecrets }] = await loadModules();
       try {
         const result = await executeAntigravitySearch({
           apiKey,

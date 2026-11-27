@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { redactSecrets, stripValidationUrls } from "../utils/security.js";
 import { cleanText } from "../utils/text.js";
+import { sharedState } from "../runtime-state.js";
 
 export type DiagnosticsSnapshot = {
   status?: number;
@@ -17,29 +18,37 @@ export type DiagnosticsSnapshot = {
   fetchTrace?: string;
 };
 
-const storage = new AsyncLocalStorage<DiagnosticsSnapshot>();
+// Diagnostics state must survive across jiti module instances: setLast* runs
+// inside the lazy stream world while /antigravity.doctor reads from the
+// command world — both must see the same AsyncLocalStorage and last snapshot.
+type DiagnosticsShared = {
+  storage: AsyncLocalStorage<DiagnosticsSnapshot>;
+  lastSnapshot: DiagnosticsSnapshot;
+};
 
-/** Last completed request snapshot for `/antigravity.doctor`. */
-let lastSnapshot: DiagnosticsSnapshot = {};
+const shared = sharedState<DiagnosticsShared>("diagnostics", () => ({
+  storage: new AsyncLocalStorage<DiagnosticsSnapshot>(),
+  lastSnapshot: {},
+}));
 
 function currentBag(): DiagnosticsSnapshot {
-  return storage.getStore() ?? lastSnapshot;
+  return shared.storage.getStore() ?? shared.lastSnapshot;
 }
 
 /** Run work with an isolated diagnostics bag; commits it to `lastSnapshot` when done. */
 export async function runWithDiagnostics<T>(fn: () => Promise<T>): Promise<T> {
   const bag: DiagnosticsSnapshot = {};
-  return storage.run(bag, async () => {
+  return shared.storage.run(bag, async () => {
     try {
       return await fn();
     } finally {
-      lastSnapshot = { ...bag };
+      shared.lastSnapshot = { ...bag };
     }
   });
 }
 
 export function getLastDiagnostics(): Readonly<DiagnosticsSnapshot> {
-  return lastSnapshot;
+  return shared.lastSnapshot;
 }
 
 /** Read endpoint from the active request bag (or last snapshot outside a request). */
@@ -100,5 +109,5 @@ export function setLastToolSchemaWarnings(warnings: string[] | undefined): void 
 
 /** Test helper: reset last snapshot between cases. */
 export function resetDiagnosticsForTests(): void {
-  lastSnapshot = {};
+  shared.lastSnapshot = {};
 }
