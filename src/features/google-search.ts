@@ -5,8 +5,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { executeAntigravitySearch } from "../search/index.js";
-import { extraToolExposure, isExtraToolEnabled, redactSecrets } from "../utils/index.js";
+import { extraToolExposure, isExtraToolEnabled } from "../utils/util.js";
 
 export default function (pi: ExtensionAPI): void {
   if (!isExtraToolEnabled("SEARCH")) return;
@@ -50,6 +49,11 @@ export default function (pi: ExtensionAPI): void {
         content: [{ type: "text", text: `Searching Google for: "${params.query}"…` }],
         details: {},
       });
+      // Heavy transport/search graph loads on first call, not at extension start.
+      const [{ executeAntigravitySearch }, { redactSecrets }] = await Promise.all([
+        import("../search/index.js"),
+        import("../utils/security.js"),
+      ]);
       try {
         const result = await executeAntigravitySearch({
           apiKey,

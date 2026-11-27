@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   getCurrentAvailableModels,
   getCurrentEndpoint,
@@ -14,9 +13,14 @@ import type { AntigravityApiKey, AvailableModelsRaw, DynamicModelInfo } from "..
 import { antigravityEnv, asString, isRecord } from "../utils/util.js";
 import { antigravityFetch } from "../utils/http.js";
 import { registerDiscoveredModelEnums, registerModelEnum } from "../models/models.js";
+import { DEFAULT_ENDPOINT } from "../constants.js";
 
-export const DEFAULT_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com";
-export const ENDPOINT_FALLBACKS = [DEFAULT_ENDPOINT, "https://cloudcode-pa.googleapis.com"];
+export { DEFAULT_ENDPOINT };
+export const ENDPOINT_FALLBACKS = [
+  DEFAULT_ENDPOINT,
+  "https://daily-cloudcode-pa.sandbox.googleapis.com",
+  "https://cloudcode-pa.googleapis.com",
+];
 
 const PROJECT_CACHE_TTL_MS = 30 * 60 * 1000;
 const projectCache = new Map<string, { projectId: string | undefined; expiresAt: number }>();
@@ -32,21 +36,8 @@ const DISCOVERY_TIMEOUT_MS = 8000;
 const inFlightModelLookups = new Map<string, Promise<DynamicModelInfo | undefined>>();
 
 /** UUID-shaped stable id from a seed (account email preferred over cwd). */
-export function stableProjectId(seed: string): string {
-  const bytes = createHash("sha1").update(`antigravity:${seed}`).digest().subarray(0, 16);
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/**
- * Fallback project id when discovery fails.
- * Prefer ANTIGRAVITY_PROJECT_ID, then a stable seed (email), never process.cwd().
- */
-export function defaultProjectId(seed = "antigravity-default"): string {
-  return antigravityEnv("PROJECT_ID")?.trim() || stableProjectId(seed);
-}
+export { stableProjectId, defaultProjectId } from "../auth/api-key.js";
+import { defaultProjectId } from "../auth/api-key.js";
 
 /** @deprecated Use defaultProjectId(seed); kept for scripts that imported the old constant. */
 export const DEFAULT_PROJECT_ID = defaultProjectId();

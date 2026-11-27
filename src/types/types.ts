@@ -44,8 +44,8 @@ export type AntigravityRouting = {
 };
 
 // Stream & API Types
-export const ANTIGRAVITY_API = "antigravity-api" as const;
-export type AntigravityApi = typeof ANTIGRAVITY_API;
+export { ANTIGRAVITY_API } from "../constants.js";
+export type { AntigravityApi } from "../constants.js";
 
 export type AntigravityStreamOptions = Omit<SimpleStreamOptions, "toolChoice" | "reasoning"> & {
   toolChoice?: ToolChoice;

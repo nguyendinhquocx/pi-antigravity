@@ -5,19 +5,8 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { isExtraToolEnabled, redactSecrets } from "../utils/index.js";
-import {
-  executeAntigravityWebFetch,
-  formatWebFetchHeader,
-  formatWebFetchResult,
-  resolveMaxChars,
-  discardSavedPage,
-  savePage,
-  savedPageNote,
-  type SavedPage,
-  validateFetchTarget,
-  withSavedCopy,
-} from "../web-fetch/index.js";
+import { isExtraToolEnabled } from "../utils/util.js";
+import type { SavedPage } from "../web-fetch/index.js";
 
 export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
   if (!isExtraToolEnabled("FETCH")) return;
@@ -38,9 +27,12 @@ export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
     }),
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
       if (signal?.aborted) throw new Error("Web fetch aborted");
-      const maxChars = resolveMaxChars();
+      // Heavy crawler/markdown graph (turndown, domino) loads on first call.
+      const webFetch = await import("../web-fetch/index.js");
+      const { redactSecrets } = await import("../utils/security.js");
+      const maxChars = webFetch.resolveMaxChars();
       try {
-        const url = validateFetchTarget(params.url);
+        const url = webFetch.validateFetchTarget(params.url);
         const apiKey = await ctx.modelRegistry.getApiKeyForProvider("antigravity");
         if (!apiKey) throw new Error("No Antigravity credentials. Run /login antigravity first.");
         if (signal?.aborted) throw new Error("Web fetch aborted");
@@ -48,7 +40,7 @@ export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
           content: [{ type: "text", text: `Reading ${redactSecrets(url)}…` }],
           details: {},
         });
-        const result = await executeAntigravityWebFetch({ apiKey, url, signal });
+        const result = await webFetch.executeAntigravityWebFetch({ apiKey, url, signal });
         if (signal?.aborted) throw new Error("Web fetch aborted");
         const attempts: Array<{
           source: string;
@@ -89,10 +81,10 @@ export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
         const captured = { ...result, maxChars: maxChars - size() };
         let footer = "";
         let saved: SavedPage | undefined;
-        if (formatWebFetchHeader(captured).length + full.length > captured.maxChars) {
+        if (webFetch.formatWebFetchHeader(captured).length + full.length > captured.maxChars) {
           // Pi's convention for long tool output: show the start, keep the whole on disk.
-          saved = await savePage(formatWebFetchHeader(result) + full, "md");
-          footer = savedPageNote(saved, full.length);
+          saved = await webFetch.savePage(webFetch.formatWebFetchHeader(result) + full, "md");
+          footer = webFetch.savedPageNote(saved, full.length);
           if (saved.ok) details.fullOutputPath = saved.path;
           details.truncated = true;
           // The path is part of details too, so charge it before formatting.
@@ -101,10 +93,10 @@ export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
         let text: string;
         try {
           if (signal?.aborted) throw new Error("Web fetch aborted");
-          text = formatWebFetchResult(captured, footer);
+          text = webFetch.formatWebFetchResult(captured, footer);
         } catch (error) {
           // No answer will name the file, so leave none behind.
-          if (saved) await discardSavedPage(saved);
+          if (saved) await webFetch.discardSavedPage(saved);
           throw error;
         }
         return {
@@ -112,7 +104,7 @@ export default function (pi: Pick<ExtensionAPI, "registerTool">): void {
           details,
         };
       } catch (caught) {
-        const error = await withSavedCopy(caught);
+        const error = await webFetch.withSavedCopy(caught);
         const msg = error instanceof Error ? error.message : String(error);
         // Error causes can retain request objects and response text; keep only a redacted message.
         const safe = redactSecrets(msg);

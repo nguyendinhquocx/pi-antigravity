@@ -5,17 +5,10 @@
  */
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import {
-  detectSupportedImageMimeTypeFromFile,
-  type ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import {
-  DEFAULT_IMAGE_MODEL,
-  generateAntigravityImage,
-  IMAGE_ASPECT_RATIOS,
-} from "../image/index.js";
-import { extraToolExposure, isExtraToolEnabled } from "../utils/index.js";
+import { DEFAULT_IMAGE_MODEL, IMAGE_ASPECT_RATIOS } from "../constants.js";
+import { extraToolExposure, isExtraToolEnabled } from "../utils/util.js";
 
 export default function (pi: ExtensionAPI): void {
   if (!isExtraToolEnabled("IMAGE")) return;
@@ -61,6 +54,12 @@ export default function (pi: ExtensionAPI): void {
       if (!apiKey) {
         throw new Error("No Antigravity credentials. Run /login antigravity first.");
       }
+      // Image SDK graph loads on first call, not at extension start.
+      const [{ generateAntigravityImage }, piCodingAgent] = await Promise.all([
+        import("../image/index.js"),
+        import("@earendil-works/pi-coding-agent"),
+      ]);
+      const { detectSupportedImageMimeTypeFromFile } = piCodingAgent;
       const inputImages = [];
       const MAX_REFERENCE_IMAGES = 4;
       const MAX_REFERENCE_BYTES = 10 * 1024 * 1024;

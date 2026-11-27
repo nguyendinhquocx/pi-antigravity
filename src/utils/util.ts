@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import { getModelEnum } from "../models/models.js";
 
-export function antigravityEnv(name: string): string | undefined {
-  return process.env[`ANTIGRAVITY_${name}`] || process.env[`NOAGY_${name}`];
-}
+export { antigravityEnv } from "../constants.js";
+import { antigravityEnv } from "../constants.js";
 
 /**
  * Whether a model-facing extra tool (`google_search`, `read_url_content`,

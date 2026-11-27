@@ -1,19 +1,8 @@
 import type { AssistantImages, ImagesContext, ImagesOptions } from "@earendil-works/pi-ai";
-import { DEFAULT_IMAGE_MODEL, generateAntigravityImageContent } from "./image.js";
+import { generateAntigravityImageContent } from "./image.js";
 import { safeError } from "../utils/security.js";
 
-export const ANTIGRAVITY_IMAGE_API = "antigravity-images";
-export const ANTIGRAVITY_IMAGE_MODELS = [
-  {
-    type: "image" as const,
-    id: DEFAULT_IMAGE_MODEL,
-    name: "Gemini 3.1 Flash Image (Antigravity)",
-    api: ANTIGRAVITY_IMAGE_API,
-    input: ["text", "image"] as ("text" | "image")[],
-    output: ["text", "image"] as ("text" | "image")[],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  },
-];
+export { ANTIGRAVITY_IMAGE_API, ANTIGRAVITY_IMAGE_MODELS } from "../constants.js";
 
 type ImageModelIdentity = { id: string; api: string; provider: string };
 

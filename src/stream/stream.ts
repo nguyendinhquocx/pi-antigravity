@@ -1172,8 +1172,12 @@ export function buildRequest(
       ? [systemPromptText]
       : [ANTIGRAVITY_SYSTEM_INSTRUCTION, ANTIGRAVITY_NO_PREAMBLE_INSTRUCTION]
   ).map((text) => sanitizeSystemInstructionText(sanitizeText(text)));
-  systemTexts.push(...injectedSkills.map((skill) => sanitizeSystemInstructionText(sanitizeText(skill))));
-  const systemTurnText = ["<system_instructions>", ...systemTexts, "</system_instructions>"].join("\n\n");
+  systemTexts.push(
+    ...injectedSkills.map((skill) => sanitizeSystemInstructionText(sanitizeText(skill))),
+  );
+  const systemTurnText = ["<system_instructions>", ...systemTexts, "</system_instructions>"].join(
+    "\n\n",
+  );
 
   const contents = convertMessages(model, context, runtimeModel);
   contents.unshift({
@@ -2003,9 +2007,24 @@ export function streamAntigravity(
   options?: AntigravityStreamOptions,
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
+  void streamAntigravityInto(stream, model, context, options);
+  return stream;
+}
+
+/**
+ * Implementation body of streamAntigravity, decoupled from event-stream
+ * creation so the lazy start path (stream-lazy.ts) can create the stream
+ * synchronously and defer loading this module until the first request.
+ */
+export async function streamAntigravityInto(
+  stream: AssistantMessageEventStream,
+  model: Model<Api>,
+  context: Context,
+  options?: AntigravityStreamOptions,
+): Promise<void> {
   const opts = options ?? {};
 
-  void runWithDiagnostics(async () => {
+  await runWithDiagnostics(async () => {
     const startTime = Date.now();
     const output = createOutput(model);
     try {
@@ -2247,7 +2266,9 @@ export function streamAntigravity(
           // still has capacity (e.g. gemini-3.8-flash-high vs -low). Try the fallback
           // candidate before giving up on this account.
           const capacity429 =
-            response?.status === 429 && !isAccountQuota429(lastText) && !isRetryableRateLimit(lastText);
+            response?.status === 429 &&
+            !isAccountQuota429(lastText) &&
+            !isRetryableRateLimit(lastText);
           if (capacity429 && candIdx + 1 < runtimeCandidates.length) {
             continue;
           }
@@ -2552,6 +2573,4 @@ export function streamAntigravity(
       stream.end();
     }
   });
-
-  return stream;
 }

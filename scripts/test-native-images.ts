@@ -31,7 +31,15 @@ const pi = new Proxy({}, {
 register(pi);
 registerSearch(pi);
 registerImage(pi);
-assert.equal(provider.images[ANTIGRAVITY_IMAGE_API].generateImages, generateAntigravityImages);
+// Lazy-load (li-perf T6): registration wires a sync lazy wrapper that defers
+// the image implementation to first call, so assert delegation instead of
+// reference equality with the implementation function.
+assert.equal(typeof provider.images[ANTIGRAVITY_IMAGE_API].generateImages, "function");
+assert.equal(
+  (await provider.images[ANTIGRAVITY_IMAGE_API].generateImages(model, context)).stopReason,
+  "error",
+  "lazy images wrapper delegates to the real implementation",
+);
 assert.equal(provider.models.filter((m: any) => m.type === "image").length, 1);
 assert.deepEqual(schemas.generate_image, ["aspectRatio", "model", "path", "prompt", "referenceImages"]);
 assert.deepEqual(imageTool.parameters.required, ["prompt"]);

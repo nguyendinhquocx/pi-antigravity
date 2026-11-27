@@ -186,15 +186,7 @@ function startCallbackServer(expectedState: string): Promise<CallbackServer> {
   });
 }
 
-function credentialProjectId(credentials: OAuthCredentials): string | undefined {
-  const projectId = (credentials as AntigravityOAuthCredentials).projectId;
-  return typeof projectId === "string" ? projectId : undefined;
-}
-
-function credentialEmail(credentials: OAuthCredentials): string | undefined {
-  const email = (credentials as AntigravityOAuthCredentials).email;
-  return typeof email === "string" ? email : undefined;
-}
+import { credentialEmail, credentialProjectId } from "./api-key.js";
 
 /**
  * Parse a callback URL (or bare query string) pasted by the user from a
@@ -436,12 +428,8 @@ export async function refreshAntigravityToken(
   };
 }
 
-export function getApiKey(credentials: OAuthCredentials): string {
-  const email = credentialEmail(credentials);
-  return JSON.stringify({
-    token: credentials.access,
-    projectId: credentialProjectId(credentials) || defaultProjectId(email || "antigravity-default"),
-  });
-}
+// Sync credential helper needed by provider registration lives in api-key.ts
+// (dependency-light); re-exported here for the established import surface.
+export { getApiKey } from "./api-key.js";
 
 export type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-ai";

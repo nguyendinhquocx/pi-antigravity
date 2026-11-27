@@ -15,20 +15,10 @@ import { antigravityFetch } from "../utils/http.js";
 import { safeError } from "../utils/security.js";
 import { sanitizeText } from "../utils/util.js";
 
-export const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
-export const IMAGE_ASPECT_RATIOS = [
-  "1:1",
-  "2:3",
-  "3:2",
-  "3:4",
-  "4:3",
-  "4:5",
-  "5:4",
-  "9:16",
-  "16:9",
-  "21:9",
-] as const;
-export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
+import { DEFAULT_IMAGE_MODEL, IMAGE_ASPECT_RATIOS, type ImageAspectRatio } from "../constants.js";
+
+export { DEFAULT_IMAGE_MODEL, IMAGE_ASPECT_RATIOS };
+export type { ImageAspectRatio } from "../constants.js";
 
 const IMAGE_MODEL_FALLBACKS = [
   DEFAULT_IMAGE_MODEL,
