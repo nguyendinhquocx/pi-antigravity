@@ -1,0 +1,188 @@
+{
+  "providers": [
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "baseUrl": "https://daily-cloudcode-pa.googleapis.com",
+      "api": "antigravity-api",
+      "models": [
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen (Antigravity)"
+        }
+      ],
+      "oauthKeys": [
+        "name",
+        "isSubscription",
+        "login",
+        "refreshToken",
+        "getApiKey"
+      ],
+      "hasStreamSimple": true,
+      "imagesApis": [
+        "antigravity-images"
+      ],
+      "imageHandlerNames": [
+        "generateImages"
+      ],
+      "hasRefreshModels": true
+    }
+  ],
+  "commands": [
+    {
+      "name": "antigravity.usage",
+      "description": "Show quota for every linked Antigravity account (paid buckets, family estimates for free tier)"
+    },
+    {
+      "name": "antigravity.models",
+      "description": "List Antigravity runtime models + remaining pool fraction"
+    },
+    {
+      "name": "antigravity.accounts",
+      "description": "List, switch, or remove linked Antigravity Google accounts"
+    },
+    {
+      "name": "antigravity.credits",
+      "description": "Check remaining AI credits or toggle overages (/antigravity.credits [on|off])"
+    },
+    {
+      "name": "antigravity.refresh",
+      "description": "Force refresh Antigravity dynamic model catalog"
+    },
+    {
+      "name": "antigravity.doctor",
+      "description": "Show sanitized Antigravity provider diagnostics"
+    },
+    {
+      "name": "antigravity.image",
+      "description": "Generate an image via Antigravity (usage: /antigravity.image [--ratio 16:9] <prompt>)"
+    },
+    {
+      "name": "antigravity.search",
+      "description": "Search the web via Antigravity Grounding (usage: /antigravity.search [--thinking] [--url <url>] <query>)"
+    },
+    {
+      "name": "antigravity.fetch",
+      "description": "Read a public web page via the Antigravity crawler (usage: /antigravity.fetch [--raw] <url>)"
+    }
+  ],
+  "tools": [
+    {
+      "name": "google_search",
+      "label": "Google Search",
+      "description": "Search the web using Google Search via Antigravity Grounding. Returns a compact evidence brief with source citations. Use this whenever current, real-time information or web research is needed.",
+      "promptSnippet": "Real-time Google Search grounding via Antigravity",
+      "promptGuidelines": [
+        "Use google_search when you need real-time, up-to-date web information, latest news, documentation, or fact checking.",
+        "Pass specific URLs into the urls array if you want the search engine to fetch and analyze specific pages.",
+        "Set instruction to provide special research directives from the lead agent (e.g. focus on issues, compare benchmarks, restrict time range)."
+      ],
+      "parameters": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search query or question."
+          },
+          "instruction": {
+            "type": "string",
+            "description": "Specific directive or focus from the lead agent (e.g., '重点关注英文社区近七天的讨论', 'focus on GitHub issues and benchmarks', 'ignore marketing announcements')."
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional specific URLs to fetch and analyze alongside the search."
+          },
+          "thinking": {
+            "type": "boolean",
+            "description": "Enable deeper thinking for complex analysis (default: false)."
+          }
+        }
+      }
+    },
+    {
+      "name": "read_url_content",
+      "label": "Read URL Content",
+      "description": "Read a public web page through Google's Antigravity crawler and return it as markdown. Use it for documentation, articles, changelogs, and standards pages when search snippets are not enough. The crawl runs on Google's side: no JavaScript execution, no cookies, and no pages behind a login — for those, ask the user to open the page in their browser.",
+      "promptSnippet": "Read a public web page as markdown via the Antigravity crawler",
+      "promptGuidelines": [
+        "Use read_url_content when you have a specific URL whose contents you need, instead of guessing from a search result summary.",
+        "One URL per call, and prefer the page that holds the answer over a site root or a category index.",
+        "Long pages return their beginning and save the full page to a local file; read or search that file instead of fetching the URL again.",
+        "It cannot log in, run JavaScript, or read local and private addresses, so do not use it for those."
+      ],
+      "parameters": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Public http(s) URL to fetch."
+          }
+        }
+      }
+    },
+    {
+      "name": "generate_image",
+      "label": "Generate image",
+      "description": "Generate an image via Antigravity using the signed-in Google account, optionally guided by local reference images. Saves under .pi/generated-images/ unless path is set.",
+      "promptSnippet": "Generate images via Antigravity OAuth (Gemini image models)",
+      "promptGuidelines": [
+        "Use generate_image when the user asks to create, draw, or generate an image."
+      ],
+      "parameters": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "description": "Image description."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "enum": [
+              "1:1",
+              "2:3",
+              "3:2",
+              "3:4",
+              "4:3",
+              "4:5",
+              "5:4",
+              "9:16",
+              "16:9",
+              "21:9"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "description": "Image model id. Default: gemini-3.1-flash-image."
+          },
+          "referenceImages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Project-relative reference image path (PNG, JPEG, WebP, or GIF)."
+            },
+            "description": "Reference images to send alongside the prompt."
+          },
+          "path": {
+            "type": "string",
+            "description": "Project-relative file or directory to save the image."
+          }
+        }
+      }
+    }
+  ],
+  "events": [
+    "session_start"
+  ]
+}
