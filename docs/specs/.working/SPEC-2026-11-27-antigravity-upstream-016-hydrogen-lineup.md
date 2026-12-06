@@ -50,12 +50,12 @@
   - Lineup layer: `lineup.ts` + projection duy nhất (bootstrap/hydrate/refresh/publish/image) + tách 2 map (thinking vs routing).
   - Port `usage.ts` + `index.ts` surface upstream, giữ CLI surface fork.
   - Laptop wiring: `model-policy.json`, `tests/test_model_policy.py`, `model-policy.test.ts`, `AGENTS.md`.
-  - Smoke costats/status bar.
+  - Costats CLI + status bar: trong phần quota **Antigravity** chỉ hiển thị Gemini; bỏ Claude/Argon rows (kể cả `quota data unavailable`). Claude provider độc lập ngoài Antigravity không bị ảnh hưởng.
 - Out:
   - Core pi-mono-li, extension khác, python toolkit ngoài 3 file policy/test trên.
   - `auth.json`; logic `balancer.ts`/`accounts.ts` (chỉ call-site integration trong stream.ts).
   - Model mới ngoài hydrogen visible (Carbon/Neon/Claude 5.5 khi API cấp thì thêm vào lineup).
-  - Costats python sửa (smoke only).
+  - Không đổi quota collector Python; chỉ sửa presentation trong `costats-cli.ps1` và `costats-status.ps1`.
   - Bật proxy mặc định.
   - Hint từ extension nếu Pi host chặn model trước provider — theo feasibility (T3), có thể là limitation.
 
@@ -207,19 +207,20 @@ flowchart TD
   - **`tests/test_model_policy.py`** cập nhật khớp.
   - **`app_presets/pi/extensions/shared/model-policy.test.ts`** cập nhật cả 3 chỗ hard-code: `model_order` list, `isAllowedModelRef` asserts, VÀ fixture `invalidAntigravityRoute.roles.review` đổi `antigravity/claude-opus-4-6` → `antigravity/gemini-4-hydrogen` (giữ assertion `/explicit-only/` — ref phải còn thuộc allowlist để test đúng behaviour explicit-only thay vì fail vì ref lạ).
   - `D:\AGENTS.md` §1.4: dòng allowlist antigravity chỉ hydrogen; trần 8 + explicit-only giữ; chỉ đụng đúng vùng đó.
-  - Costats smoke: chạy riêng từng script, capture exit code thật của từng lệnh (PowerShell dùng `$LASTEXITCODE` per-invocation; không pipe che); output có dữ liệu hydrogen; rỗng/chỉ header = không PASS; API/account unavailable = BLOCKED.
+  - Costats CLI + status bar: phần Antigravity chỉ render family `Gemini`; không in `Claude`/`Argon` hoặc placeholder unavailable. Claude provider riêng không đổi.
+  - Smoke: chạy riêng từng script, capture exit code thật (không pipe che); output có hàng Gemini Hydrogen; không có Claude/Argon trong phần Antigravity; API/account unavailable = BLOCKED.
 - Reproduce (bash gọi PowerShell riêng, kiểm `$?` bash ngay sau từng lệnh powershell — `$LASTEXITCODE` chỉ tồn tại bên trong PowerShell): `cd D:/pcloud/workspace/code/python` rồi `py -3.13 -m pytest tests/test_model_policy.py -q`; `node --experimental-strip-types --test app_presets/pi/extensions/shared/model-policy.test.ts`; `py -3.13 quoc.py --list-models` (không còn model antigravity cũ); `powershell -NoProfile -File "D:/pcloud/workspace/code/ai/workflow/status codex claude code/scripts/costats-cli.ps1"; echo "costats_exit=$?"`; `powershell -NoProfile -File "D:/pcloud/workspace/code/ai/workflow/status codex claude code/scripts/costats-status.ps1"; echo "status_exit=$?"`
 - Verify: pytest PASS; node:test PASS; list-models sạch; 2 costats exit 0 có dữ liệu; diff AGENTS.md đúng 1 vùng.
-- Files: `app_presets/pi/model-policy.json`, `tests/test_model_policy.py`, `app_presets/pi/extensions/shared/model-policy.test.ts`, `D:\AGENTS.md`.
+- Files: `app_presets/pi/model-policy.json`, `tests/test_model_policy.py`, `app_presets/pi/extensions/shared/model-policy.test.ts`, `D:\AGENTS.md`, `D:\pcloud\workspace\code\ai\workflow\status codex claude code\scripts\costats-cli.ps1`, `D:\pcloud\workspace\code\ai\workflow\status codex claude code\scripts\costats-status.ps1`.
 
 ### Task 7: Final gate + commit + push
 - Acceptance:
   - Full verify: tsc + suite (comparator exit thật) + real turns (hydrogen LIVE / random-code smoke / retired oracle = 0 request) + undici probe + probe startup ≤300ms + pytest + node:test TS policy + snapshot exact assert.
-  - Commit structured: merge commit (T5) + commits theo task extension; python repo commit riêng.
+  - Commit structured: merge commit (T5) + commits theo task extension; python repo commit riêng; costats presentation commit riêng trong repo `D:\pcloud\workspace\code\ai`.
   - Trạng thái: **technical-verify PASS báo riêng; DONE chỉ sau UAT + owner OK push + archive**; chưa có → WAIT_OWNER.
-  - Push 2 repo sau owner OK.
+  - Push 3 repo sau owner OK: `D:\pcloud\workspace\code\ai\pi-antigravity`, `D:\pcloud\workspace\code\python`, `D:\pcloud\workspace\code\ai`.
 - Reproduce (bash): `cd D:/pcloud/workspace/code/ai/pi-antigravity && node .agent-workbench/run-suite.mjs --baseline .agent-workbench/baseline-pre-merge.json --compare .agent-workbench/baseline-post-resolve.json; echo exit=$?` + real turns
-- Verify: exit=0; log git rõ; push thành công (sau OK).
+- Verify: exit=0; log từng repo rõ; push đủ 3 repo thành công (sau OK).
 - Files: git operations only.
 
 ## Checkpoints
@@ -262,7 +263,7 @@ flowchart TD
 | `li --model antigravity/gemini-3.8-flash "hi"` | Exit nhanh với error rõ từ tầng chặn thực tế (host hoặc extension) — không treo, không đợi API |
 | Gặp 429 capacity khi Google nghẽn variant | Tự retry ladder vài chục giây trên cùng account trước khi xoay account |
 | Session nhiều account (nếu ≥2 token) | Rotation/track rate-limit hoạt động; auth.json không đổi selection |
-| costats / status bar WezTerm | Vẫn hiện số antigravity (Gemini = hydrogen, Claude = 0) |
+| `s` (costats CLI) / status bar WezTerm | Phần quota Antigravity chỉ hiện Gemini; không có dòng Claude/Argon hay unavailable placeholders. Claude provider ngoài Antigravity (nếu có) giữ nguyên. |
 
 - Không có test UI/visual riêng — surface duy nhất là model picker TUI Pi có sẵn. AI test đủ cover.
 
@@ -271,6 +272,6 @@ flowchart TD
 - [ ] Gate kỹ thuật: tsc + suite comparator exit 0 + 3 real turn (LIVE / random-code exact / retired oracle=0) + undici probe + startup ≤300ms
 - [ ] Gate `/verify` tổng: acceptance từng task vs evidence (commit/diff/lệnh + exit code thật)
 - [ ] Gate policy laptop: pytest PASS + node:test TS PASS + list-models sạch + diff AGENTS.md đúng 1 vùng
-- [ ] Gate costats: 2 script exit 0 riêng biệt có dữ liệu hydrogen
+- [ ] Gate costats: 2 script exit 0 riêng biệt; quota Antigravity chỉ có Gemini, không Claude/Argon; Claude provider riêng không đổi
 - [ ] UAT: owner chạy User Test table
-- [ ] DONE chỉ sau UAT + owner OK; push 2 repo; rồi `spec-archive`
+- [ ] DONE chỉ sau UAT + owner OK; push 3 repo (extension, python policy, costats presentation); rồi `spec-archive`

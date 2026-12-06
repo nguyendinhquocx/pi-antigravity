@@ -185,6 +185,36 @@ function compareSuites(prePath, postPath) {
     console.error("comparator: schema mismatch (need v1)");
     return 2;
   }
+  // Fail-closed artifact validation: a truncated/stale post artifact must not
+  // silently pass. The POST artifact must cover every discovered test path
+  // exactly once; the PRE artifact was captured on the older tree, so it only
+  // needs env fields + no duplicates (new tests legitimately absent there).
+  const discovered = discoverTests().map((p) => p.replace(/\\/g, "/").split("/").pop());
+  const norm = (p) => p.replace(/\\/g, "/").split("/").pop();
+  const coverageErrors = [];
+  for (const [label, art] of [["pre", pre], ["post", post]]) {
+    if (!art.source_revision || !art.node_version) coverageErrors.push(`${label}: missing source_revision/node_version`);
+    const paths = art.tests.map((t) => norm(t.test_path));
+    const seen = new Set();
+    for (const p of paths) {
+      if (seen.has(p)) coverageErrors.push(`${label}: duplicate test path ${p}`);
+      seen.add(p);
+    }
+    if (label === "post") {
+      for (const want of discovered) {
+        if (!seen.has(want)) coverageErrors.push(`post: missing discovered test ${want}`);
+      }
+      for (const p of seen) {
+        if (!discovered.includes(p)) coverageErrors.push(`post: unknown test path ${p} (stale artifact?)`);
+      }
+    }
+  }
+  if (coverageErrors.length > 0) {
+    console.error(`comparator: artifact coverage FAILED (fail-closed):`);
+    for (const e of coverageErrors) console.error(`  - ${e}`);
+    console.error("Re-capture both baselines with: node .agent-workbench/run-suite.mjs --out <file>");
+    return 2;
+  }
   const approvals = parseApprovals();
   const preFailFp = new Map(); // test_path -> Set(fp)
   for (const t of pre.tests) {
