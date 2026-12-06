@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { resetBalancerState } from "../src/auth/balancer.js";
 import { clearCapacityRouteCache, streamAntigravity } from "../src/stream/stream.js";
+import { getCurrentAntigravityModels } from "../src/models/catalog.js";
 import { ANTIGRAVITY_MODELS } from "../src/models/index.js";
 
 const savedFetch = globalThis.fetch;
@@ -17,7 +18,13 @@ process.env.ANTIGRAVITY_NO_PREWARM = "1";
 process.env.ANTIGRAVITY_ENTERPRISE = "0";
 process.env.ANTIGRAVITY_LOCATION = "global";
 const bodies: any[] = [];
-const model = { ...ANTIGRAVITY_MODELS[0], api: "antigravity", provider: "antigravity" } as Model<Api>;
+// Fixture model must be a lineup id: retired ids now miss the bootstrap route
+// and would trigger the pre-flight dynamic lookup (extra mocked fetches).
+const model = {
+  ...getCurrentAntigravityModels()[0],
+  api: "antigravity",
+  provider: "antigravity",
+} as Model<Api>;
 const options = { apiKey: JSON.stringify({ token: "test", projectId: "test-project" }), sessionId: "recovery-test" };
 try {
   let calls = 0;
@@ -104,8 +111,10 @@ try {
   const recoveredText = thinkingRecovered.content.find((b) => b.type === "text");
   assert.equal(recoveredText?.type === "text" ? recoveredText.text : "", "now answering");
 
-  // Recovery test 3: generic RESOURCE_EXHAUSTED 429 on gemini-3.8-flash-high degrades
-  // within the same generation (-medium then -low) instead of failing the turn.
+  // Recovery test 3: generic RESOURCE_EXHAUSTED 429 on gemini-4-hydrogen-high degrades
+  // within the same generation (advertised sibling tiers) instead of failing the turn.
+  // Upstream candidate order: 3 endpoints per tier, then the next advertised
+  // sibling (medium), then the remaining advertised tier (xhigh).
   const capacityModels: string[] = [];
   globalThis.fetch = (async (_url, init) => {
     const body = JSON.parse(String(init?.body));
@@ -125,13 +134,13 @@ try {
   ).result();
   assert.equal(fallbackServed.stopReason, "stop");
   assert.deepEqual(capacityModels, [
-    "gemini-3.8-flash-high",
-    "gemini-3.8-flash-high",
-    "gemini-3.8-flash-high",
-    "gemini-3.8-flash-medium",
-    "gemini-3.8-flash-medium",
-    "gemini-3.8-flash-medium",
-    "gemini-3.8-flash-low",
+    "gemini-4-hydrogen-high",
+    "gemini-4-hydrogen-high",
+    "gemini-4-hydrogen-high",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-xhigh",
   ]);
   const fallbackText = fallbackServed.content.find((b) => b.type === "text");
   assert.equal(fallbackText?.type === "text" ? fallbackText.text : "", "served by fallback model");

@@ -131,7 +131,11 @@ try {
 } finally {
   resetAntigravityCatalogForTests();
 }
-assert.equal(getAntigravityRequestModelId("gemini-3.6-flash", "medium"), "gemini-3.6-flash-medium");
+// Lineup bootstrap: only gemini-4-hydrogen ships a bootstrap route; retired
+// public ids resolve to themselves (no route) instead of legacy flash tiers.
+assert.equal(getAntigravityRequestModelId("gemini-3.6-flash", "medium"), "gemini-3.6-flash");
+assert.equal(getAntigravityRequestModelId("gemini-4-hydrogen", "medium"), "gemini-4-hydrogen-medium");
+assert.equal(getAntigravityRequestModelId("gemini-4-hydrogen", "xhigh"), "gemini-4-hydrogen-xhigh");
 
 const updated = buildAntigravityCatalog(
   {
@@ -287,7 +291,7 @@ try {
   assert.equal(probe.status, 1, "unsupported catalog is a probe failure");
   assert.match(probe.stdout, /FAIL .* supported chat catalog/);
   assert.match(probe.stdout, /PASS https:\/\/cloudcode-pa.googleapis.com supported chat catalog/);
-  assert.match(probe.stdout, /Live discovery probe: 5 passed, 1 failed/);
+  assert.match(probe.stdout, /Live discovery probe: 9 passed, 1 failed/);
 } finally {
   rmSync(probeDir, { recursive: true, force: true });
 }
@@ -305,13 +309,19 @@ for (const models of [{}, [], { broken: "not metadata" }]) {
 }
 
 // Provider-owned persistence restores routing and dynamic enums before offline/network checks.
+// Fixture uses lineup runtime ids (gemini-4-hydrogen-*) so the lineup
+// projection keeps the persisted catalog on offline restart instead of
+// falling back to the bootstrap entry.
 const dynamicCatalog = buildAntigravityCatalog(
-  { "gemini-9.9-flash-low": info("Gemini 9.9 Flash (Low)") },
+  {
+    "gemini-4-hydrogen-low": info("Gemini 4 Hydrogen (Low)"),
+    "gemini-4-hydrogen-medium": info("Gemini 4 Hydrogen (Medium)"),
+  },
   fallback,
 );
 applyAntigravityCatalog(dynamicCatalog);
 clearModelEnumCache();
-registerModelEnum("gemini-9.9-flash-low", "MODEL_DYNAMIC_999");
+registerModelEnum("gemini-4-hydrogen-low", "MODEL_DYNAMIC_999");
 const stored = {
   [ANTIGRAVITY_PERSIST_KEY]: {
     catalog: {
@@ -348,18 +358,22 @@ try {
     publish: async () => true,
   });
   assert.equal(
-    offline.find((model) => model.id === "gemini-9.9-flash")?.name,
-    "Gemini 9.9 Flash",
-    "cached models survive offline restart and drop the old display-name suffix",
+    offline.find((model) => model.id === "gemini-4-hydrogen")?.name,
+    "Gemini 4 Hydrogen (Antigravity)",
+    "cached lineup models survive offline restart with the lineup-authority name",
   );
   assert(
-    getAntigravityRequestModelId("gemini-9.9-flash", "low") === "gemini-9.9-flash-low",
-    "offline restart restores dynamic routing",
+    getAntigravityRequestModelId("gemini-4-hydrogen", "low") === "gemini-4-hydrogen-low",
+    "offline restart restores dynamic routing for the lineup model",
   );
-  assert(getModelEnum("gemini-9.9-flash-low") === "MODEL_DYNAMIC_999", "restores dynamic enums");
   assert(
-    getModelEnum("gemini-9.9-flash") === "MODEL_DYNAMIC_999",
-    "base runtime overrides resolve a routed dynamic enum",
+    getAntigravityRequestModelId("gemini-4-hydrogen", "medium") === "gemini-4-hydrogen-medium",
+    "offline restart keeps discovered effort variants",
+  );
+  assert(getModelEnum("gemini-4-hydrogen-low") === "MODEL_DYNAMIC_999", "restores dynamic enums");
+  assert(
+    getModelEnum("gemini-4-hydrogen") === "MODEL_PLACEHOLDER_M527",
+    "hydrogen keeps its static base enum as the wire authority for the public id",
   );
   assert(!networkCalled, "offline refresh does not touch the network");
 } finally {
@@ -409,8 +423,8 @@ for (const change of [
     });
     assert(networkCalled, "different source/schema bypasses TTL");
     assert(
-      result.some((model) => model.id === "gemini-9.9-flash"),
-      "failed refresh retains last-known-good models",
+      result.some((model) => model.id === "gemini-4-hydrogen"),
+      "failed refresh retains last-known-good lineup models",
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -482,7 +496,11 @@ for (const response of ["offline", "renamed-schema"]) {
     },
   };
   try {
-    assert.deepEqual(await refreshAntigravityModels(context), dynamicCatalog.models);
+    assert.deepEqual(
+    await refreshAntigravityModels(context),
+    // Hydration projects through lineup.ts, which keeps the lineup-authority card.
+    dynamicCatalog.models.map((model) => ({ ...model, name: "Gemini 4 Hydrogen (Antigravity)" })),
+  );
     await assert.rejects(
       () => refreshAntigravityModels({ ...context, force: true }),
       "forced refresh reports discovery failures",
@@ -604,21 +622,25 @@ try {
     !ANTIGRAVITY_MODELS.some((model) => model.id === "gemini-4-argon"),
     "Gemini 4 must come from authenticated discovery, not a static fallback",
   );
-  const argon = models.find((model) => model.id === "gemini-4-argon");
-  assert(argon, "default client headers discover Gemini 4 without environment overrides");
-  assert(argon.reasoning && argon.input.includes("image"), "retains advertised capabilities");
+  // The refresh output is the projected lineup: only hydrogen is exposed even
+  // when the backend also advertises argon. Discovery evidence lives in the
+  // registered enums; Argon routing/capabilities are covered by the direct
+  // buildAntigravityCatalog cases further down.
+  assert(
+    !models.some((model) => model.id === "gemini-4-argon"),
+    "non-lineup discoveries (argon) stay hidden from the exposed models",
+  );
+  assert(models.some((model) => model.id === "gemini-4-hydrogen"), "lineup fallback keeps hydrogen exposed");
+  assert(
+    getModelEnum("gemini-4-argon-high") === "MODEL_ARGON_HIGH_TEST",
+    "default client headers still discover Gemini 4 (enums registered)",
+  );
   for (const effort of ["low", "medium", "high"] as const) {
-    assert(argon.thinkingLevelMap?.[effort] === effort, `exposes Argon ${effort} thinking`);
-    assert(
-      getAntigravityRequestModelId(argon.id, effort) === `gemini-4-argon-${effort}`,
-      `routes Argon ${effort} to its exact runtime`,
-    );
     assert(
       getFallbackRuntimeModel(`gemini-4-argon-${effort}`) === undefined,
       "never silently substitutes another generation for Gemini 4",
     );
   }
-  assert(getModelEnum("gemini-4-argon-high") === "MODEL_ARGON_HIGH_TEST", "uses discovered enum");
   resetAntigravityCatalogForTests();
   clearModelEnumCache();
   const persisted = (argonPersisted as { persist?: Record<string, unknown> }).persist;
@@ -630,7 +652,12 @@ try {
     signal: new AbortController().signal,
     publish: async () => true,
   });
-  assert(offline.some((model) => model.id === "gemini-4-argon"), "Argon survives offline restart");
+  // Cache holds argon only (no lineup entry): the projection falls back to the
+  // bootstrap hydrogen entry instead of exposing a retired model.
+  assert(
+    offline.every((model) => model.id === "gemini-4-hydrogen"),
+    "offline restart of a non-lineup cache falls back to the hydrogen bootstrap",
+  );
 } finally {
   globalThis.fetch = originalFetch;
   if (savedUserAgent === undefined) delete process.env.ANTIGRAVITY_USER_AGENT;

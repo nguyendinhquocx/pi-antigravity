@@ -60,42 +60,22 @@ const assert = {
 const route = (model: string, effort?: string) => getAntigravityRequestModelId(model, effort);
 
 const routeCases: Array<[string, string | undefined, string]> = [
-  ["gemini-3.8-flash", undefined, "gemini-3.8-flash-low"],
-  ["gemini-3.8-flash", "off", "gemini-3.8-flash-low"],
-  ["gemini-3.8-flash", "minimal", "gemini-3.8-flash-low"],
-  ["gemini-3.8-flash", "low", "gemini-3.8-flash-low"],
-  ["gemini-3.8-flash", "medium", "gemini-3.8-flash-medium"],
-  ["gemini-3.8-flash", "high", "gemini-3.8-flash-high"],
-  ["gemini-3.8-flash", "xhigh", "gemini-3.8-flash-high"],
-  ["gemini-3.7-flash", undefined, "gemini-3.7-flash-low"],
-  ["gemini-3.7-flash", "off", "gemini-3.7-flash-low"],
-  ["gemini-3.7-flash", "minimal", "gemini-3.7-flash-low"],
-  ["gemini-3.7-flash", "low", "gemini-3.7-flash-low"],
-  ["gemini-3.7-flash", "medium", "gemini-3.7-flash-medium"],
-  ["gemini-3.7-flash", "high", "gemini-3.7-flash-high"],
-  ["gemini-3.7-flash", "xhigh", "gemini-3.7-flash-high"],
-  ["gemini-3.6-flash", undefined, "gemini-3.6-flash-low"],
-  ["gemini-3.6-flash", "off", "gemini-3.6-flash-low"],
-  ["gemini-3.6-flash", "minimal", "gemini-3.6-flash-low"],
-  ["gemini-3.6-flash", "low", "gemini-3.6-flash-low"],
-  ["gemini-3.6-flash", "medium", "gemini-3.6-flash-medium"],
-  ["gemini-3.6-flash", "high", "gemini-3.6-flash-high"],
-  ["gemini-3.6-flash", "xhigh", "gemini-3.6-flash-high"],
-  ["gemini-3.5-flash", undefined, "gemini-3.5-flash-extra-low"],
-  ["gemini-3.5-flash", "off", "gemini-3.5-flash-extra-low"],
-  ["gemini-3.5-flash", "minimal", "gemini-3.5-flash-extra-low"],
-  ["gemini-3.5-flash", "low", "gemini-3.5-flash-extra-low"],
-  ["gemini-3.5-flash", "medium", "gemini-3.5-flash-low"],
-  ["gemini-3.5-flash", "high", "gemini-3-flash-agent"],
-  ["gemini-3.5-flash", "xhigh", "gemini-3-flash-agent"],
-  ["gemini-3.1-pro", "medium", "gemini-3.1-pro-low"],
-  ["gemini-3.1-pro", "high", "gemini-pro-agent"],
-  ["gemini-3.1-pro", "xhigh", "gemini-pro-agent"],
-  ["claude-sonnet-4-6", "xhigh", "claude-sonnet-4-6"],
-  ["claude-opus-4-6", "high", "claude-opus-4-6-thinking"],
-  ["gpt-oss-120b", "high", "gpt-oss-120b-medium"],
+  // Lineup bootstrap routing (lineup.ts): gemini-4-hydrogen only.
+  ["gemini-4-hydrogen", undefined, "gemini-4-hydrogen-low"],
+  ["gemini-4-hydrogen", "off", "gemini-4-hydrogen-low"],
+  ["gemini-4-hydrogen", "minimal", "gemini-4-hydrogen-low"],
+  ["gemini-4-hydrogen", "low", "gemini-4-hydrogen-low"],
+  ["gemini-4-hydrogen", "medium", "gemini-4-hydrogen-medium"],
+  ["gemini-4-hydrogen", "high", "gemini-4-hydrogen-high"],
+  ["gemini-4-hydrogen", "xhigh", "gemini-4-hydrogen-xhigh"],
+  // Retired public ids ship no bootstrap route: they resolve to themselves
+  // (the host model registry rejects them before any network call).
+  ["gemini-3.8-flash", undefined, "gemini-3.8-flash"],
+  ["gemini-3.8-flash", "high", "gemini-3.8-flash"],
+  ["claude-opus-4-6", "high", "claude-opus-4-6"],
+  ["gpt-oss-120b", "medium", "gpt-oss-120b"],
   ["unknown-model", "high", "unknown-model"],
-];
+]
 
 for (const [model, effort, expected] of routeCases) {
   assert.equal(route(model, effort), expected, `${model} (${effort ?? "default"})`);
@@ -142,6 +122,16 @@ for (const configuredModel of ANTIGRAVITY_MODELS) {
     `${configuredModel.id} must only expose backend-supported thinking levels`,
   );
 }
+
+// The bootstrap EXPOSURE is the projected lineup (lineup.ts), not the legacy
+// metadata pool above: registration and refresh expose hydrogen only.
+import { getCurrentAntigravityCatalog } from "../src/models/catalog.js";
+import { LINEUP_PUBLIC_IDS, LINEUP_IMAGE_MODEL_IDS } from "../src/models/lineup.js";
+const exposed = getCurrentAntigravityCatalog().models.map((model) => model.id);
+assert.deepEqual(exposed.sort(), ["gemini-4-hydrogen"], "bootstrap exposure is the lineup");
+assert.ok(LINEUP_PUBLIC_IDS.has("gemini-4-hydrogen"), "lineup ids contain hydrogen");
+assert.ok(!LINEUP_PUBLIC_IDS.has("gemini-3.1-flash-image"), "image models never enter the lineup");
+assert.ok(LINEUP_IMAGE_MODEL_IDS.has("gemini-3.1-flash-image"), "image ids stay internal-only");
 
 const booleanUnionTool = {
   name: "boolean_union",
@@ -879,19 +869,15 @@ assert.equal(getMaxOutputTokens("gemini-3.1-pro", "gemini-3.1-pro-low"), 65535);
 assert.equal(getMaxOutputTokens("claude-sonnet-4-6", "claude-sonnet-4-6"), 64000);
 assert.equal(getMaxOutputTokens("gpt-oss-120b", "gpt-oss-120b-medium"), 32768);
 
-// Test fallback runtime models
-assert.equal(getFallbackRuntimeModel("gemini-3.8-flash-low"), "gemini-3.7-flash-low");
-assert.equal(getFallbackRuntimeModel("gemini-3.8-flash-medium"), "gemini-3.7-flash-medium");
-assert.equal(getFallbackRuntimeModel("gemini-3.8-flash-high"), "gemini-3.7-flash-high");
-assert.equal(getFallbackRuntimeModel("gemini-3.8-flash"), "gemini-3.7-flash-low");
-assert.equal(getFallbackRuntimeModel("gemini-3.7-flash-low"), "gemini-3.6-flash-low");
-assert.equal(getFallbackRuntimeModel("gemini-3.7-flash-medium"), "gemini-3.6-flash-medium");
-assert.equal(getFallbackRuntimeModel("gemini-3.7-flash-high"), "gemini-3.6-flash-high");
-assert.equal(
-  getFallbackRuntimeModel("gemini-3.7-flash-tiered", "medium"),
-  "gemini-3.6-flash-medium",
-);
-assert.equal(getFallbackRuntimeModel("gemini-3.7-flash"), "gemini-3.6-flash-low");
+// Test fallback runtime models. The lineup bootstrap only advertises hydrogen,
+// so every legacy cross-generation fallback target is unadvertised and the
+// discovery guard must return undefined — never silently substitute a retired
+// generation.
+assert.equal(getFallbackRuntimeModel("gemini-4-hydrogen"), undefined);
+assert.equal(getFallbackRuntimeModel("gemini-4-hydrogen-low"), undefined);
+assert.equal(getFallbackRuntimeModel("gemini-3.8-flash-low"), undefined);
+assert.equal(getFallbackRuntimeModel("gemini-3.8-flash"), undefined);
+assert.equal(getFallbackRuntimeModel("gemini-3.7-flash-tiered", "medium"), undefined);
 assert.equal(getFallbackRuntimeModel("gemini-3.6-flash-low"), undefined);
 assert.equal(getFallbackRuntimeModel("claude-sonnet-4-6"), undefined);
 
@@ -969,23 +955,22 @@ const flash37 = buildRequest(flash37Model, dummyContext, "test-proj", { reasonin
 assert.equal(flash37.request.generationConfig?.thinkingConfig?.thinkingBudget, -1);
 assert.equal(flash37.request.generationConfig?.thinkingConfig?.includeThoughts, true);
 
-// System instruction fingerprint sanitization: Google soft-blocks client prompt
-// fingerprints with generic RESOURCE_EXHAUSTED. The whole system prompt now ships
-// as a leading user turn (contents are not scanned), with the reword sanitizer
-// applied as defense in depth.
+// System instruction fingerprint sanitization: Google soft-blocks oversized
+// systemInstruction with generic RESOURCE_EXHAUSTED (#148, #152) and rewords
+// known Pi fingerprints. An oversized prompt (>126 chars across parts) folds
+// into the leading user turn (contents are not scanned), with the reword
+// sanitizer applied as defense in depth.
 const fingerprintContext: Context = {
   systemPrompt:
-    "You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files.",
+    "You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, running commands, and editing project files across the workspace with care.",
   messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
 };
 const fingerprintReq = buildRequest(flash38Model, fingerprintContext, "test-proj", {}, "gemini-3.8-flash-low");
-assert.equal(fingerprintReq.request.systemInstruction, undefined, "systemInstruction must not be sent");
+assert.equal(fingerprintReq.request.systemInstruction, undefined, "oversized systemInstruction must fold into contents");
 const fingerprintText = fingerprintReq.request.contents[0]?.parts.find((part) => "text" in part)?.text ?? "";
-assert.ok(fingerprintText.startsWith("<system_instructions>"), "system prompt must ship as leading user turn");
-assert.ok(!/operating\s+inside\s+pi/gi.test(fingerprintText), "Pi host opening fingerprint must be reworded");
-assert.ok(fingerprintText.includes("working inside the Pi coding environment"), "reworded phrase must be present");
-assert.ok(fingerprintText.includes("You help users by reading files."), "rest of the prompt must stay intact");
-assert.ok(fingerprintText.includes("answer the user's latest message"), "application directive must follow the wrapped prompt");
+assert.ok(!/inside\s+pi,\s*a\s+coding\s+agent\s+harness/gi.test(fingerprintText), "Pi host opening fingerprint must be reworded");
+assert.ok(fingerprintText.includes("inside your development environment"), "reworded phrase must be present");
+assert.ok(fingerprintText.includes("You help users by reading files, running commands"), "rest of the prompt must stay intact");
 
 const bridgeContext: Context = { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] };
 const bridgeReq = buildRequest(flash38Model, bridgeContext, "test-proj", {}, "gemini-3.8-flash-low");
@@ -1628,9 +1613,28 @@ const convertedAborted = convertMessages(flash37Model, abortedContext, geminiRun
 assert.equal(convertedAborted.length, 1);
 assert.equal(convertedAborted[0]?.role, "user");
 
-const withPiPromptLead = buildRequest(
+// Auto inline: prompts within the consumer cap stay wire-native...
+const shortPromptReq = buildRequest(
   flash37Model,
   { ...dummyContext, systemPrompt: "You are Pi. Follow AGENTS.md." },
+  "test-proj",
+  {},
+  "gemini-3.7-flash-low",
+);
+assert.ok(shortPromptReq.request.systemInstruction, "short systemPrompt stays wire-native");
+assert.ok(
+  JSON.stringify(shortPromptReq.request.systemInstruction).includes("You are Pi. Follow AGENTS.md."),
+  "short systemPrompt ships in systemInstruction",
+);
+
+// Oversized prompts (>126 chars) fold into the leading user turn.
+const withPiPromptLead = buildRequest(
+  flash37Model,
+  {
+    ...dummyContext,
+    systemPrompt:
+      "You are Pi. Follow AGENTS.md. Work inside the current project, keep changes focused, and verify every step before you claim success.",
+  },
   "test-proj",
   {},
   "gemini-3.7-flash-low",
@@ -1640,7 +1644,7 @@ assert.ok(
   (withPiPromptLead.request.contents[0]?.parts.find((part) => "text" in part)?.text ?? "").includes(
     "You are Pi. Follow AGENTS.md.",
   ),
-  "flat systemPrompt must ship inside the leading user turn",
+  "flat systemPrompt must ship inside the leading user turn when oversized",
 );
 
 // Pi default prompt fingerprints that trigger false 429 RESOURCE_EXHAUSTED are neutralized (#137, #139, #145, #147, #155).
@@ -1836,13 +1840,16 @@ assert.ok(
 );
 assert.equal(skillOnlyRequest.request.contents.length, 1);
 assert.equal(skillOnlyRequest.request.contents[0]?.role, "user");
+// The injected skill rides with the system parts: wire-native when the total
+// stays within the consumer cap, folded into the leading user turn otherwise.
 const skillLead = skillOnlyRequest.request.contents[0]?.parts[0]?.text ?? "";
-assert.ok(skillLead.startsWith("<system_instructions>"), "skill-only request ships a system turn");
 assert.ok(
-  skillLead.includes('<skill name="smart-commit-grouping">Group commits by intent.</skill>'),
-  "injected skill must ride in the system turn",
+  skillLead.includes('<skill name="smart-commit-grouping">Group commits by intent.</skill>') ||
+    skillOnlyRequest.request.systemInstruction?.parts.some((part) =>
+      part.text.includes('<skill name="smart-commit-grouping">'),
+    ),
+  "injected skill must ride with the system instructions",
 );
-assert.equal(skillOnlyRequest.request.systemInstruction, undefined);
 
 const systemOnlyRequest = buildRequest(
   flash37Model,
@@ -1852,9 +1859,12 @@ const systemOnlyRequest = buildRequest(
   "gemini-3.7-flash-low",
 );
 const systemOnlyLead = systemOnlyRequest.request.contents[0]?.parts[0]?.text ?? "";
-assert.ok(systemOnlyLead.startsWith("<system_instructions>"), "system prompt ships as leading user turn");
-assert.ok(systemOnlyLead.includes("Follow the repository conventions."));
-assert.equal(systemOnlyRequest.request.systemInstruction, undefined);
+// Placeholder user turn + wire-native systemInstruction when the prompt is short.
+assert.ok(systemOnlyLead, "a synthetic user turn leads system-only requests");
+assert.ok(
+  JSON.stringify(systemOnlyRequest.request.systemInstruction).includes("Follow the repository conventions."),
+  "system prompt ships for system-only requests",
+);
 
 const skillAndUserContext = {
   messages: [
@@ -1873,7 +1883,9 @@ const skillAndUserRequest = buildRequest(
   {},
   "gemini-3.7-flash-low",
 );
-assert.equal(skillAndUserRequest.request.contents[1]?.parts[0]?.text, " Commit the staged changes.");
+// The fold merges system+skill into the leading turn's first part; the user's
+// own text stays as the following part of the same turn.
+assert.equal(skillAndUserRequest.request.contents[0]?.parts[1]?.text, " Commit the staged changes.");
 assert.ok(
   (skillAndUserRequest.request.contents[0]?.parts[0]?.text ?? "").includes(
     '<skill name="smart-commit-grouping">Group commits by intent.</skill>',
@@ -1900,26 +1912,27 @@ const toolResultOnlyRequest = buildRequest(
   {},
   "gemini-3.7-flash-low",
 );
-assert.equal(toolResultOnlyRequest.request.contents.length, 2);
+assert.equal(toolResultOnlyRequest.request.contents.length, 1);
 assert.equal(toolResultOnlyRequest.request.contents[0]?.role, "user");
+const toolResultParts = toolResultOnlyRequest.request.contents[0]?.parts ?? [];
 assert.ok(
-  toolResultOnlyRequest.request.contents[0]?.parts[0]?.text.startsWith("<system_instructions>"),
-  "system turn leads even tool-result-only requests",
+  (toolResultParts[0]?.text ?? "").includes("You are an agentic AI coding assistant"),
+  "folded system parts lead tool-result-only requests",
 );
-const toolResultTurn = toolResultOnlyRequest.request.contents[1] ?? { parts: [] };
-assert.equal(toolResultTurn.role, "user");
-assert.ok(toolResultTurn.parts.some((part) => "functionResponse" in part));
+assert.ok(toolResultParts.some((part) => "functionResponse" in part));
 assert.ok(
-  toolResultTurn.parts.some(
+  toolResultParts.some(
     (part) => "text" in part && part.text === "Continue the active task using the available instructions and context.",
   ),
 );
 
 const fallbackPersona = buildRequest(flash37Model, dummyContext, "test-proj", {}, "gemini-3.7-flash-low");
 const personaLead = fallbackPersona.request.contents[0]?.parts.find((part) => "text" in part)?.text ?? "";
-assert.ok(personaLead.startsWith("<system_instructions>"), "bridge persona ships as leading user turn");
-assert.match(personaLead, /You are an agentic AI coding assistant/);
-assert.ok(!/Antigravity|Google DeepMind/.test(personaLead), "bridge must not claim Antigravity identity");
+const personaText =
+  personaLead + JSON.stringify(fallbackPersona.request.systemInstruction ?? {});
+assert.ok(personaText.length > 0, "bridge persona ships with the request");
+assert.match(personaText, /You are an agentic AI coding assistant/);
+assert.ok(!/Antigravity|Google DeepMind/.test(personaText), "bridge must not claim Antigravity identity");
 
 // Models carry their own published list price, not one shared placeholder.
 const flashCost = ANTIGRAVITY_MODELS.find((m) => m.id === "gemini-3.7-flash")?.cost;
@@ -2018,13 +2031,15 @@ const reqFlash38 = buildRequest(
   {},
   "gemini-3.8-flash-high",
 );
-assert.equal(reqFlash38.request.labels?.last_step_index, "1");
+// Step equals contents.length; with wire-native systemInstruction the single
+// dummy user turn is step 1 (index "0").
+assert.equal(reqFlash38.request.labels?.last_step_index, "0");
 assert.equal(reqFlash38.request.labels?.request_id, `${reqFlash38.request.labels?.trajectory_id}-0`);
 assert.equal(reqFlash38.request.labels?.used_claude, "false");
 assert.equal(reqFlash38.request.labels?.used_claude_conservative, "false");
 assert.equal(reqFlash38.request.labels?.used_non_gemini_model, "false");
 assert.equal(reqFlash38.request.labels?.model_enum, "MODEL_PLACEHOLDER_M318");
-assert.match(reqFlash38.requestId, /\/2$/);
+assert.match(reqFlash38.requestId, /\/1$/);
 
 // Multi-session isolation: two independent chats on the same account
 const reqChatA_1 = buildRequest(
@@ -2042,10 +2057,9 @@ const reqChatB_1 = buildRequest(
   "gemini-3.8-flash-high",
 );
 assert.notEqual(reqChatA_1.request.labels?.trajectory_id, reqChatB_1.request.labels?.trajectory_id);
-// Step is now 2 (system turn + user turn), so the CLI wire includes a stable
-// placeholder for the previous turn's execution id.
-assert.ok(reqChatA_1.request.labels?.last_execution_id, "step>1 carries last_execution_id");
-assert.ok(reqChatB_1.request.labels?.last_execution_id, "step>1 carries last_execution_id");
+// Step 1 on the wire-native shape: no previous-turn execution id to carry.
+assert.equal(reqChatA_1.request.labels?.last_execution_id, undefined);
+assert.equal(reqChatB_1.request.labels?.last_execution_id, undefined);
 
 const multiTurnContext = {
   ...dummyContext,
@@ -2210,11 +2224,11 @@ const turn1Context: Context = {
   messages: [{ role: "user", content: "read file", timestamp: baseTime }],
 };
 
-// Turn 1, call 1: initial user prompt (system turn + user turn -> step 2, request_id: <traj>-0)
+// Turn 1, call 1: initial user prompt (wire-native system turn -> step 1, request_id: <traj>-0)
 const reqTurn1 = buildRequest(flash37Model, turn1Context, "test-proj", {}, "gemini-3.7-flash-low");
-assert.equal(reqTurn1.request.labels?.last_step_index, "1");
+assert.equal(reqTurn1.request.labels?.last_step_index, "0");
 assert.equal(reqTurn1.request.labels?.request_id, `${reqTurn1.request.labels?.trajectory_id}-0`);
-assert.match(reqTurn1.requestId, /\/2$/);
+assert.match(reqTurn1.requestId, /\/1$/);
 
 // Turn 1, call 2: tool execution result follows (1 assistant toolCall + 1 toolResult in context -> request_id: <traj>-1)
 const turn1ToolContext: Context = {
@@ -2249,9 +2263,9 @@ const turn1ToolContext: Context = {
   ],
 };
 const reqTurn1Tool = buildRequest(flash37Model, turn1ToolContext, "test-proj", {}, "gemini-3.7-flash-low");
-assert.equal(reqTurn1Tool.request.labels?.last_step_index, "3");
+assert.equal(reqTurn1Tool.request.labels?.last_step_index, "2");
 assert.equal(reqTurn1Tool.request.labels?.request_id, `${reqTurn1Tool.request.labels?.trajectory_id}-1`);
-assert.match(reqTurn1Tool.requestId, /\/4$/);
+assert.match(reqTurn1Tool.requestId, /\/3$/);
 assert.equal(
   reqTurn1Tool.request.labels?.trajectory_id,
   reqTurn1.request.labels?.trajectory_id,
@@ -2276,9 +2290,9 @@ const turn2Context: Context = {
   ],
 };
 const reqTurn2 = buildRequest(flash37Model, turn2Context, "test-proj", {}, "gemini-3.7-flash-low");
-assert.equal(reqTurn2.request.labels?.last_step_index, "5");
+assert.equal(reqTurn2.request.labels?.last_step_index, "4");
 assert.equal(reqTurn2.request.labels?.request_id, `${reqTurn2.request.labels?.trajectory_id}-2`);
-assert.match(reqTurn2.requestId, /\/6$/);
+assert.match(reqTurn2.requestId, /\/5$/);
 assert.equal(
   reqTurn2.request.labels?.trajectory_id,
   reqTurn1.request.labels?.trajectory_id,

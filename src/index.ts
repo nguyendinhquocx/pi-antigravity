@@ -8,7 +8,6 @@ import * as piAiCompat from "@earendil-works/pi-ai/compat";
 import {
   ANTIGRAVITY_API,
   ANTIGRAVITY_IMAGE_API,
-  ANTIGRAVITY_IMAGE_MODELS,
   DEFAULT_ENDPOINT,
   PROVIDER_ID,
   PROVIDER_NAME,
@@ -221,15 +220,19 @@ export default function (pi: ExtensionAPI): void {
 
   const initialCatalog = getCurrentAntigravityCatalog();
 
+  // Public chat registration carries ONLY the lineup (lineup.ts projection —
+  // currently gemini-4-hydrogen). Image models are internal-only: they are
+  // reachable through the registered images API provider, never listed as
+  // selectable chat models.
   const providerConfig = {
     name: PROVIDER_NAME,
     baseUrl: DEFAULT_ENDPOINT,
     api: ANTIGRAVITY_API,
-    models: [...initialCatalog.models, ...ANTIGRAVITY_IMAGE_MODELS],
+    models: [...initialCatalog.models],
     refreshModels: async (context: Parameters<typeof refreshAntigravityModels>[0]) => {
       const models = await loadModels();
       const refreshed = await models.refreshAntigravityModels(context);
-      return [...refreshed, ...ANTIGRAVITY_IMAGE_MODELS];
+      return [...refreshed];
     },
     oauth: {
       name: PROVIDER_NAME,

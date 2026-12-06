@@ -11,6 +11,7 @@ import { DEFAULT_ENDPOINT, fetchAvailableModelsCatalog, parseApiKey } from "../c
 import { ANTIGRAVITY_API, type AntigravityModelConfig } from "../types/types.js";
 import { antigravityEnv, isRecord } from "../utils/util.js";
 import { buildAntigravityCatalog, resolvedCatalog, type AntigravityCatalog } from "./grouping.js";
+import { applyLineupProjection } from "./lineup.js";
 import {
   ANTIGRAVITY_MODELS,
   ANTIGRAVITY_ROUTING,
@@ -57,13 +58,16 @@ export function hydrateAntigravityCatalog(stored: unknown): number {
   if (isStringMap(persisted.modelEnums)) restoreDynamicModelEnums(persisted.modelEnums);
   if (isCatalog(persisted.catalog)) {
     const { models, routing } = persisted.catalog;
-    applyAntigravityCatalog({
-      models: models.map((model) => ({
+    // The single lineup projection: a stale cache keeps the bootstrap lineup
+    // entry (never an empty or retired-model exposure), a cache with hydrogen
+    // keeps its discovered routing as the turn route.
+    applyAntigravityCatalog(applyLineupProjection(
+      models.map((model) => ({
         ...model,
         name: model.name.replace(/ \(Antigravity\)$/, ""),
       })),
       routing,
-    });
+    ));
   }
   return typeof persisted.checkedAt === "number" && persisted.checkedAt > 0
     ? persisted.checkedAt
@@ -125,14 +129,18 @@ export async function refreshAntigravityModels(
     const discovered = await discoverAntigravityModels(apiKey, context.signal);
     if (context.signal.aborted) return current.models;
     const next = resolvedCatalog(discovered, current);
-    if (next.models.length > 0 && discovered.models.length > 0) {
-      applyAntigravityCatalog(next);
+    // The single lineup projection: filter the freshly discovered catalog down
+    // to the lineup before it is applied, published, or returned. Routing for
+    // lineup ids discovered from the backend wins over the bootstrap route.
+    const projected = applyLineupProjection(next.models, next.routing);
+    if (projected.models.length > 0 && discovered.models.length > 0) {
+      applyAntigravityCatalog(projected);
       const refreshedAt = Date.now();
       await context.publish({
         persist: {
-          models: toStoredModels(next.models),
+          models: toStoredModels(projected.models),
           [ANTIGRAVITY_PERSIST_KEY]: {
-            catalog: next,
+            catalog: { models: projected.models, routing: projected.routing },
             checkedAt: refreshedAt,
             modelEnums: snapshotDynamicModelEnums(),
             schemaVersion: CATALOG_SCHEMA_VERSION,
@@ -140,7 +148,7 @@ export async function refreshAntigravityModels(
           } satisfies PersistedAntigravityCatalog,
         } as unknown as ModelsStoreEntry,
       });
-      return next.models;
+      return projected.models;
     }
   } catch (error) {
     // Keep last-known-good models; a failed refresh must not wipe the catalog.

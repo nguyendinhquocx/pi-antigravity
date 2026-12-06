@@ -166,9 +166,11 @@ export function getAntigravityRequestModelId(modelId: string, effort: string | u
  */
 export function getFallbackRuntimeModel(runtimeModel: string, effort?: string): string | undefined {
   const fallback = legacyFallbackRuntimeModel(runtimeModel, effort);
-  if (!fallback || isBootstrapCatalog()) return fallback;
+  if (!fallback) return undefined;
   // Compatibility fallbacks are only valid while the backend still advertises
-  // their runtime ID. Never downgrade into a retired Flash generation.
+  // their runtime ID — in every catalog state, including the (lineup-projected)
+  // bootstrap. Never downgrade into a retired Flash generation just because no
+  // refresh has happened yet.
   return Object.values(getCurrentAntigravityRouting()).some((route) =>
     [route.off, route.defaultRequestId, ...Object.values(route.routing ?? {})].includes(fallback),
   )

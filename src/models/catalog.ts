@@ -9,6 +9,7 @@
 import type { AntigravityModelConfig, AntigravityRouting } from "../types/types.js";
 import type { AntigravityCatalog } from "./grouping.js";
 import { sharedState } from "../runtime-state.js";
+import { applyLineupProjection } from "./lineup.js";
 
 /**
  * Public selectable model IDs → backend request model IDs by thinking effort.
@@ -296,6 +297,13 @@ export const ANTIGRAVITY_MODELS: AntigravityModelConfig[] = [
 // run in different instances but must see the same last-known-good catalog.
 // `isBootstrap` marks that no refresh has been applied yet in ANY instance —
 // bootstrap object identity is not comparable across instances.
+//
+// Bootstrap exposure goes through the lineup projection too: only lineup ids
+// are visible before any refresh. ANTIGRAVITY_MODELS / ANTIGRAVITY_ROUTING keep
+// the full legacy pool purely as family-template metadata for discovery
+// synthesis and tests — they are never exposed directly.
+const bootstrapProjected = applyLineupProjection(ANTIGRAVITY_MODELS, ANTIGRAVITY_ROUTING);
+
 type CatalogState = {
   models: AntigravityModelConfig[];
   routing: Record<string, AntigravityRouting>;
@@ -303,8 +311,8 @@ type CatalogState = {
 };
 
 const state = sharedState<CatalogState>("catalog", () => ({
-  models: ANTIGRAVITY_MODELS,
-  routing: { ...ANTIGRAVITY_ROUTING },
+  models: bootstrapProjected.models,
+  routing: bootstrapProjected.routing,
   isBootstrap: true,
 }));
 
@@ -332,7 +340,7 @@ export function applyAntigravityCatalog(catalog: AntigravityCatalog): void {
 }
 
 export function resetAntigravityCatalogForTests(): void {
-  state.models = ANTIGRAVITY_MODELS;
-  state.routing = { ...ANTIGRAVITY_ROUTING };
+  state.models = bootstrapProjected.models;
+  state.routing = bootstrapProjected.routing;
   state.isBootstrap = true;
 }

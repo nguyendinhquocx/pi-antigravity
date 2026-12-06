@@ -40,7 +40,9 @@ assert.equal(
   "error",
   "lazy images wrapper delegates to the real implementation",
 );
-assert.equal(provider.models.filter((m: any) => m.type === "image").length, 1);
+// Image models are internal-only (lineup.ts): they must not appear in the
+// public chat registration; they stay reachable through the images API.
+assert.equal(provider.models.filter((m: any) => m.type === "image").length, 0);
 assert.deepEqual(schemas.generate_image, ["aspectRatio", "model", "path", "prompt", "referenceImages"]);
 assert.deepEqual(imageTool.parameters.required, ["prompt"]);
 assert.deepEqual(schemas.google_search, ["instruction", "query", "thinking", "urls"]);
@@ -147,9 +149,11 @@ try {
     await rm(outside, { recursive: true, force: true });
   }
 
-  // Refresh publishes the same image model without requiring network access.
+  // Refresh output is the projected lineup: image models stay internal-only
+  // (no network needed; the lineup projection filters them from the public set).
   const refreshed = await provider.refreshModels({ allowNetwork: false });
-  assert.equal(refreshed.filter((m: any) => m.type === "image").length, 1);
+  assert.equal(refreshed.filter((m: any) => m.type === "image").length, 0);
+  assert.ok(refreshed.some((m: any) => m.id === "gemini-4-hydrogen"), "lineup model survives refresh");
 } finally {
   globalThis.fetch = originalFetch;
   for (const [key, value] of saved) {

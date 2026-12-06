@@ -68,6 +68,7 @@ import {
   PROVIDER_ID,
 } from "../models/models.js";
 import { detectModelFamily } from "../models/family.js";
+import { LINEUP_MODELS } from "../models/lineup.js";
 import { extractValidationUrl, redactSecrets, safeError } from "../utils/security.js";
 import {
   ANTIGRAVITY_API,
@@ -104,10 +105,15 @@ import { antigravityFetch, prewarmConnection } from "../utils/http.js";
  */
 const CAPACITY_429_COOLDOWN_MS = 2 * 60 * 1000;
 
+/** Hint text is generated from the lineup, never a hard-coded model id list. */
+const LINEUP_HINT = LINEUP_MODELS.map((model) => model.id).join(", ");
+
 export { ANTIGRAVITY_API };
 
+// Identity-bridge reword (fork delta): Google's scanner soft-blocks the legacy
+// "You are Antigravity ... Google DeepMind" identity claim with a generic 429.
 const ANTIGRAVITY_SYSTEM_INSTRUCTION =
-  "You are Antigravity, a powerful agentic AI coding assistant designed by Google DeepMind. " +
+  "You are an agentic AI coding assistant. " +
   "You are pair programming with a user to solve coding tasks. Be concise, practical, and tool-aware.";
 
 const ANTIGRAVITY_NO_PREAMBLE_INSTRUCTION =
@@ -1372,7 +1378,7 @@ export function friendlyAntigravityError(status: number | undefined, text: strin
   }
   if (status === 404) {
     if (/Requested entity was not found/i.test(msg)) {
-      return "This model is not available right now. Next: switch to gemini-3.8-flash, gemini-3.7-flash, gemini-3.6-flash, gemini-3.5-flash, gemini-3.1-pro, or another working model.";
+      return `This model is not available right now. Next: switch to ${LINEUP_HINT}, or another working model.`;
     }
     return `Antigravity could not find the requested resource. Next: retry or switch models. Backend said: ${msg}`;
   }
@@ -1413,7 +1419,7 @@ export function friendlyAntigravityError(status: number | undefined, text: strin
     // A generic RESOURCE_EXHAUSTED body, with no reset hint, is how unavailable models
     // such as gemini-3.1-pro fail (#89). Do not include 429/ResourceExhausted: those
     // tokens make Pi burn its automatic retry budget and look like an account quota wall.
-    return `This model is unavailable right now (${msg || "resource exhausted"}). Next: switch to gemini-3.8-flash or another Flash model. This is not necessarily an account quota wall.`;
+    return `This model variant is capacity-throttled right now (${msg || "resource exhausted"}). Next: retry in a moment or switch to ${LINEUP_HINT}. This is not an account quota wall.`;
   }
   if (status === 500) {
     return "Antigravity had an internal server error. Next: retry in a moment or switch models.";
