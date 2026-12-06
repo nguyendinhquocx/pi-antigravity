@@ -235,26 +235,51 @@ try {
   assert.ok(routing?.off, "off effort has a route");
 
   // --- 7. turn-routing snapshot: offline -> refresh -> NEXT turn -------------
-  // Simulate the mid-turn sequence: route resolution (turn snapshot) must keep
-  // using the catalog active at turn start even when a refresh lands after the
-  // first request of the turn.
+  // The refreshed discovery advertises a DIFFERENT medium runtime (the
+  // unsuffixed id via the display-name "(Medium)" grouping), so the assertion
+  // proves the NEXT turn actually resolves the NEW route (not a coincidental
+  // match with the unchanged bootstrap route).
   resetAntigravityCatalogForTests();
   const turn1Route = getAntigravityRequestModelId("gemini-4-hydrogen", "medium");
-  await refreshAntigravityModels({
-    credential: { type: "api_key", key: JSON.stringify({ token: "fake", projectId: "fake" }) },
-    stored: undefined,
-    allowNetwork: true,
-    force: true,
-    signal: signal(),
-    publish: publishNoop,
-  });
+  assert.equal(turn1Route, "gemini-4-hydrogen-medium", "turn snapshot uses the bootstrap medium route");
+  const savedFetch7 = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        models: {
+          // Unsuffixed runtime id grouped as Medium via its display name.
+          "gemini-4-hydrogen": { displayName: "Gemini 4 Hydrogen (Medium)" },
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    )) as typeof fetch;
+  try {
+    await refreshAntigravityModels({
+      credential: { type: "api_key", key: JSON.stringify({ token: "fake", projectId: "fake" }) },
+      stored: undefined,
+      allowNetwork: true,
+      force: true,
+      signal: signal(),
+      publish: publishNoop,
+    });
+  } finally {
+    globalThis.fetch = savedFetch7;
+  }
   const refreshedRoute = getAntigravityRequestModelId("gemini-4-hydrogen", "medium");
-  assert.equal(turn1Route, "gemini-4-hydrogen-medium", "turn snapshot keeps the pre-refresh route");
-  assert.equal(refreshedRoute, "gemini-4-hydrogen-medium", "next turn resolves the refreshed route");
-  // The refreshed routing advertises xhigh; the NEXT turn sees it immediately.
+  assert.notEqual(
+    refreshedRoute,
+    turn1Route,
+    `next turn must resolve the REFRESHED route (bootstrap=${turn1Route}, refreshed=${refreshedRoute})`,
+  );
+  assert.equal(
+    refreshedRoute,
+    "gemini-4-hydrogen",
+    "next turn resolves the discovered unsuffixed medium runtime",
+  );
+  // Routing still covers the other lineup efforts after refresh.
   assert.ok(
-    getCurrentAntigravityRouting()["gemini-4-hydrogen"]?.routing?.xhigh,
-    "next-turn routing carries the refreshed xhigh route",
+    getCurrentAntigravityRouting()["gemini-4-hydrogen"]?.routing?.high,
+    "next-turn routing keeps the other efforts routable",
   );
 
   // --- 8. capability intersection --------------------------------------------

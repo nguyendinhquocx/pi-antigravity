@@ -418,7 +418,10 @@ export default function (pi: ExtensionAPI): void {
           const discovered = await models.discoverAntigravityModels(apiKey);
           const next = models.resolvedCatalog(discovered, getCurrentAntigravityCatalog());
           if (discovered.models.length > 0) {
-            models.applyAntigravityCatalog(next);
+            // Same single projection as refreshAntigravityModels — never apply a
+            // raw discovered catalog (it would resurrect retired models and
+            // open the retired-gate for the next turn).
+            models.applyAntigravityCatalog(models.applyLineupProjection(next.models, next.routing));
           }
         }
         const catalog = getCurrentAntigravityCatalog();

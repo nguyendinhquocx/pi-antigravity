@@ -46,6 +46,7 @@ const SSE_OK =
   'data: {"response":{"candidates":[{"content":{"parts":[{"text":"oracle-ok"}]},"finishReason":"STOP"}]}}\n\ndata: [DONE]\n\n';
 
 let requests = 0;
+let generateContentRequests = 0;
 const savedFetch = globalThis.fetch;
 globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
   requests += 1;
@@ -77,8 +78,22 @@ function fixtureModel(id: string): any {
 assert.equal(typeof streamAntigravity, "function", "oracle harness loaded the stream module");
 assert.ok(getCurrentAntigravityModels().length >= 1, "bootstrap catalog loaded");
 
+  // --- CONTROL FIRST (spec: hydrogen SUCCESS at the measurement point BEFORE
+  // --- asserting retired = 0): proves the harness + interceptor actually count.
+  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+    requests += 1;
+    if (/generateContent/i.test(String(url))) generateContentRequests += 1;
+    return new Response(SSE_OK);
+  }) as typeof fetch;
+  requests = 0;
+  generateContentRequests = 0;
+  const control = await streamAntigravity(fixtureModel("gemini-4-hydrogen"), { messages: [] }, options).result();
+  assert.equal(control.stopReason, "stop", `CONTROL must succeed (got: ${control.errorMessage})`);
+  assert.ok(requests >= 1, `CONTROL made ${requests} requests (must be >= 1)`);
+  assert.ok(generateContentRequests >= 1, "control generateContent went through the same interceptor");
+
 try {
-  // --- 1. production path: hydrated catalog, retired id -> ZERO requests ------
+  // --- 2. production path: hydrated catalog, retired id -> ZERO requests ------
   resetAntigravityCatalogForTests();
   const hydrated = hydrateAntigravityCatalog({
     [ANTIGRAVITY_PERSIST_KEY]: {
@@ -99,7 +114,7 @@ try {
   assert.match(retired.errorMessage ?? "", /absent from the current catalog/);
   assert.equal(requests, 0, "RETIRED TURN: zero API requests (production path)");
 
-  // --- 2. resume-transcript fixture with a retired id -> ZERO requests -------
+  // --- 3. resume-transcript fixture with a retired id -> ZERO requests -------
   // A resumed transcript can still select a model retired from the lineup; the
   // catalog guard must fire the same way (id present in the legacy bootstrap
   // routing but absent from the live/projected catalog).
@@ -113,10 +128,10 @@ try {
   assert.match(unknown.errorMessage ?? "", /absent from the current catalog/);
   assert.equal(requests, 0, "RETIRED RESUME TURN: zero API requests");
 
-  // --- 3. degraded bootstrap path: discovery only, no generateContent ---------
+  // --- 4. degraded bootstrap path: discovery only, no generateContent ---------
   resetAntigravityCatalogForTests();
   requests = 0;
-  let generateContentRequests = 0;
+  generateContentRequests = 0;
   globalThis.fetch = (async (url: unknown) => {
     requests += 1;
     if (/generateContent/i.test(String(url))) generateContentRequests += 1;
@@ -139,21 +154,8 @@ try {
     `degraded path fires at most one generateContent attempt (got ${generateContentRequests})`,
   );
 
-  // --- 4. control: hydrogen turn through the SAME interceptor -> SUCCESS ------
-  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
-    requests += 1;
-    if (/generateContent/i.test(String(url))) generateContentRequests += 1;
-    return new Response(SSE_OK);
-  }) as typeof fetch;
-  requests = 0;
-  generateContentRequests = 0;
-  const control = await streamAntigravity(fixtureModel("gemini-4-hydrogen"), { messages: [] }, options).result();
-  assert.equal(control.stopReason, "stop", `CONTROL must succeed (got: ${control.errorMessage})`);
-  assert.ok(requests >= 1, `CONTROL made ${requests} requests (must be >= 1)`);
-  assert.ok(generateContentRequests >= 1, "control generateContent went through the same interceptor");
-
   console.log(
-    `retired oracle: retired=0, unknown-id=0, degraded generateContent=0, control=${requests} requests — PASS`,
+    `retired oracle (control-first): retired=0, retired-resume=0, degraded gc<=1, control=${requests} requests — PASS`,
   );
 } finally {
   globalThis.fetch = savedFetch;
