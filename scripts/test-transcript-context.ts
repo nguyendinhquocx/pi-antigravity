@@ -86,7 +86,16 @@ function declarations(request: ReturnType<typeof buildRequest>): string[] {
 }
 
 function systemText(request: ReturnType<typeof buildRequest>): string {
-  // System prompt now ships as the leading user turn (see buildRequest) — read it back from there.
+  // Shape depends on buildRequest's auto inline decision: prompts within the
+  // consumer cap stay wire-native (systemInstruction), oversized ones fold into
+  // the leading user turn wrapped in <system_instructions> markers.
+  const sys = (request.request as { systemInstruction?: { parts?: { text?: string }[] } })
+    .systemInstruction;
+  const native = (sys?.parts ?? [])
+    .map((p) => p.text ?? "")
+    .join("\n\n")
+    .trim();
+  if (native) return native;
   const lead = request.request.contents[0]?.parts?.find((part) => "text" in part)?.text ?? "";
   const marker = "<system_instructions>";
   const start = lead.indexOf(marker);
