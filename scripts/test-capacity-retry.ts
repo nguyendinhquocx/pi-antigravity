@@ -10,7 +10,8 @@ import {
   isGenericResourceExhausted,
   streamAntigravity,
 } from "../src/stream/stream.js";
-import { ANTIGRAVITY_MODELS } from "../src/models/index.js";
+import { getCurrentAntigravityModels } from "../src/models/catalog.js";
+import { endpointCandidates } from "../src/client/client.js";
 
 const isolatedHome = mkdtempSync(join(tmpdir(), "antigravity-capacity-test-"));
 const savedFetch = globalThis.fetch;
@@ -37,8 +38,11 @@ delete process.env.NOAGY_BASE_URL;
 delete process.env.ANTIGRAVITY_RUNTIME_MODEL;
 delete process.env.NOAGY_RUNTIME_MODEL;
 
+// Fixture model must be a lineup id: retired ids carry no advertised route
+// (the ladder only walks tiers the live catalog advertises — no cross-generation
+// compatibility fallback).
 const model = {
-  ...ANTIGRAVITY_MODELS.find((m) => m.id === "gemini-3.8-flash")!,
+  ...getCurrentAntigravityModels()[0],
   api: "antigravity",
   provider: "antigravity",
 } as Model<Api>;
@@ -88,11 +92,16 @@ try {
   assert.equal(capacityAttemptLimit(), 5, "invalid override falls back to the default ladder");
   process.env.ANTIGRAVITY_CAPACITY_BACKOFF_MS = "5";
 
-  // True outer retry + sibling tiers retried on pass 2:
-  // Pass 1 fails every endpoint (2) x every tier + compatibility fallback (4) -> 8 calls.
-  // Pass 2 fails high (2 endpoints) and then succeeds on medium, proving both that
-  // the outer retry ladder runs AND that sibling tiers are walked again on pass 2.
+  // True outer retry + sibling tiers retried on pass 2 (no cross-generation
+  // compatibility fallback — only advertised hydrogen tiers are walked).
+  // Pass 1 fails every endpoint x every advertised sibling tier (high, medium,
+  // xhigh, low); pass 2 fails the high tier again and succeeds on medium,
+  // proving both that the outer retry ladder runs AND that sibling tiers are
+  // walked again on pass 2.
   clearCapacityRouteCache();
+  const endpointCount = endpointCandidates().length;
+  const tiersPerPass = 4; // high + advertised siblings medium/xhigh/low
+  const pass1Calls = endpointCount * tiersPerPass;
   let calls = 0;
   const modelsSeen: string[] = [];
   let firstPassBody: Record<string, unknown> | undefined;
@@ -102,8 +111,8 @@ try {
     calls++;
     const reqModel = String(body.model ?? "");
     modelsSeen.push(reqModel);
-    // Fail all 8 calls of pass 1 plus the 2 high-tier calls of pass 2; succeed on pass-2 medium.
-    if (calls <= 10 || reqModel !== "gemini-3.8-flash-medium") {
+    // Fail all pass-1 calls plus pass-2 high-tier calls; succeed on pass-2 medium.
+    if (calls <= pass1Calls || reqModel !== "gemini-4-hydrogen-medium") {
       return new Response(GENERIC_429, {
         status: 429,
         headers: { "content-type": "application/json" },
@@ -113,12 +122,19 @@ try {
   }) as typeof fetch;
   const recovered = await streamAntigravity(model, { messages: [] }, options).result();
   assert.equal(recovered.stopReason, "stop", recovered.errorMessage);
-  assert.ok(calls >= 11, `expected outer retry into pass-2 sibling tier (calls=${calls})`);
   assert.ok(
-    modelsSeen.includes("gemini-3.7-flash-high"),
-    `expected queued compatibility fallback during pass 1, saw ${JSON.stringify(modelsSeen)}`,
+    calls > pass1Calls,
+    `expected outer retry into pass-2 sibling tier (calls=${calls}, pass1=${pass1Calls})`,
   );
-  assert.equal(modelsSeen.at(-1), "gemini-3.8-flash-medium");
+  assert.ok(
+    modelsSeen.includes("gemini-4-hydrogen-high"),
+    `expected advertised sibling tiers in pass 1, saw ${JSON.stringify(modelsSeen)}`,
+  );
+  assert.ok(
+    !modelsSeen.some((m) => m.startsWith("gemini-3.")),
+    `never fall back to a retired generation, saw ${JSON.stringify(modelsSeen)}`,
+  );
+  assert.equal(modelsSeen.at(-1), "gemini-4-hydrogen-medium");
   assert.equal(firstPassBody?.requestType, "agent");
 
   // Caller abort during a long capacity backoff cancels promptly instead of waiting out the timer.
@@ -128,8 +144,9 @@ try {
   let abortTestCalls = 0;
   globalThis.fetch = (async () => {
     abortTestCalls++;
-    if (abortTestCalls === 8) {
-      // Trigger abort shortly after pass 1 finishes and enters the 60s sleep.
+    if (abortTestCalls === endpointCount * tiersPerPass) {
+      // Last pass-1 call: schedule the abort so it lands inside the 60s
+      // inter-pass backoff sleep instead of after it.
       setTimeout(() => controller.abort(new Error("user cancelled")), 25);
     }
     return new Response(GENERIC_429, { status: 429 });
@@ -166,7 +183,11 @@ try {
     new Response(GENERIC_429, { status: 429 })) as typeof fetch;
   const throttled = await streamAntigravity(model, { messages: [] }, options).result();
   assert.equal(throttled.stopReason, "error");
-  assert.match(throttled.errorMessage ?? "", /unavailable right now/);
+  assert.match(throttled.errorMessage ?? "", /capacity-throttled right now/);
+  assert.ok(
+    !(throttled.errorMessage ?? "").includes("gemini-3."),
+    "terminal message must not suggest a retired generation",
+  );
   assert.match(throttled.errorMessage ?? "", /Resource has been exhausted/);
   assert.doesNotMatch(throttled.errorMessage ?? "", /\b429\b/);
 

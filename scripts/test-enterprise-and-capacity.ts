@@ -10,7 +10,7 @@ import {
   toEnterpriseGenerateBody,
 } from "../src/client/enterprise.js";
 import { advertisedSiblingRuntimes, siblingRuntimeModels } from "../src/models/models.js";
-import { endpointCandidates } from "../src/client/client.js";
+import { ENDPOINT_FALLBACKS, endpointCandidates } from "../src/client/client.js";
 import {
   clearCapacityRouteCache,
   isGenericResourceExhausted,
@@ -19,6 +19,7 @@ import {
   resolveCapacityCandidates,
   streamAntigravity,
 } from "../src/stream/stream.js";
+import { getCurrentAntigravityModels } from "../src/models/catalog.js";
 import { ANTIGRAVITY_MODELS } from "../src/models/index.js";
 import type { AntigravityGenerateRequest } from "../src/types/types.js";
 
@@ -99,10 +100,15 @@ assert.deepEqual(siblingRuntimeModels("gemini-4-hydrogen-xhigh").slice(0, 2), [
   "gemini-4-hydrogen-high",
   "gemini-4-hydrogen-medium",
 ]);
-assert.deepEqual(endpointCandidates(), [
-  "https://daily-cloudcode-pa.googleapis.com",
-  "https://cloudcode-pa.googleapis.com",
-]);
+// The fork ships a sandbox fallback endpoint (staged rollouts land on
+// daily/sandbox first); assert against the shipped ENDPOINT_FALLBACKS config
+// instead of a hard-coded production-only list.
+assert.deepEqual(endpointCandidates(), ENDPOINT_FALLBACKS);
+assert.ok(
+  ENDPOINT_FALLBACKS.includes("https://daily-cloudcode-pa.googleapis.com") &&
+    ENDPOINT_FALLBACKS.includes("https://cloudcode-pa.googleapis.com"),
+  "production endpoints remain present",
+);
 assert.equal(isGenericResourceExhausted("Resource has been exhausted (e.g. check quota)."), true);
 assert.equal(isGenericResourceExhausted("Quota exceeded. Resets in 2h"), false);
 assert.equal(checkPublicUrl("http://127.1/").ok, false);
@@ -110,8 +116,10 @@ assert.equal(checkPublicUrl("http://0x7f000001/").ok, false);
 assert.equal(checkPublicUrl("https://example.com/docs").ok, true);
 
 const savedFetch = globalThis.fetch;
+// Stream-turn fixtures use the lineup model: retired ids carry no advertised
+// route (and the host registry rejects them before any stream call).
 const model = {
-  ...ANTIGRAVITY_MODELS.find((entry) => entry.id === "gemini-3.8-flash"),
+  ...getCurrentAntigravityModels()[0],
   api: "antigravity",
   provider: "antigravity",
 } as Model<Api>;
@@ -126,7 +134,7 @@ try {
     const payload = JSON.parse(String(init?.body)) as AntigravityGenerateRequest;
     seen.push({ url: String(url), model: payload.model });
     assert.deepEqual(payload.request.contents.at(-1)?.parts.at(-1), videoPart);
-    if (payload.model !== "gemini-3.8-flash-high") {
+    if (payload.model !== "gemini-4-hydrogen-low") {
       return new Response(
         JSON.stringify({
           error: { message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" },
@@ -152,12 +160,8 @@ try {
   ).result();
   assert.equal(result.stopReason, "stop", result.errorMessage);
   assert.ok(
-    seen.some((call) => call.model === "gemini-3.8-flash-low"),
-    `expected a low-tier attempt, saw ${JSON.stringify(seen)}`,
-  );
-  assert.ok(
-    seen.some((call) => call.model === "gemini-3.8-flash-high"),
-    `expected a high-tier retry, saw ${JSON.stringify(seen)}`,
+    seen.some((call) => call.model === "gemini-4-hydrogen-low"),
+    `expected the off-effort lineup runtime, saw ${JSON.stringify(seen)}`,
   );
   assert.ok(seen.every((call) => !String(call.url).includes("businessaicode")));
 
@@ -173,7 +177,8 @@ try {
       contents: AntigravityGenerateRequest["request"]["contents"];
     };
     assert.equal(payload.project, undefined);
-    assert.equal(payload.aicode?.experience, "gemini-3.8-flash-high");
+    // aicode.experience mirrors the runtime id — the lineup model's high tier.
+    assert.equal(payload.aicode?.experience, "gemini-4-hydrogen-high");
     assert.deepEqual(payload.contents.at(-1)?.parts.at(-1), videoPart);
     const headers = new Headers(init?.headers);
     assert.match(headers.get("user-agent") || headers.get("User-Agent") || "", /auth_method=gcp/);
@@ -222,7 +227,7 @@ try {
       }),
       { status: 429 },
     );
-  let liveModel = "gemini-3.8-flash-medium";
+  let liveModel = "gemini-4-hydrogen-medium";
   const multiCalls: { url: string; model?: string; sessionId?: string }[] = [];
   globalThis.fetch = (async (url, init) => {
     const payload = JSON.parse(String(init?.body)) as {
@@ -241,7 +246,7 @@ try {
   assert.equal(turn1.stopReason, "stop", turn1.errorMessage);
   const turn1Calls = [...multiCalls];
   assert.ok(turn1Calls.length > 1, `turn 1 should walk endpoints/tiers, saw ${JSON.stringify(turn1Calls)}`);
-  assert.equal(turn1Calls.at(-1)?.model, "gemini-3.8-flash-medium");
+  assert.equal(turn1Calls.at(-1)?.model, "gemini-4-hydrogen-medium");
   const turn1InitialSessionId = turn1Calls[0]?.sessionId;
   assert.ok(turn1InitialSessionId);
 
@@ -259,10 +264,10 @@ try {
   ).result();
   assert.equal(turn2.stopReason, "stop", turn2.errorMessage);
   assert.equal(multiCalls.length, 1, `turn 2 should make exactly 1 fetch, saw ${JSON.stringify(multiCalls)}`);
-  assert.equal(multiCalls[0]?.model, "gemini-3.8-flash-medium");
+  assert.equal(multiCalls[0]?.model, "gemini-4-hydrogen-medium");
   assert.equal(multiCalls[0]?.sessionId, turn1InitialSessionId);
 
-  liveModel = "gemini-3.8-flash-high";
+  liveModel = "gemini-4-hydrogen-high";
   multiCalls.length = 0;
   const turn3 = await streamAntigravity(
     model,
@@ -283,9 +288,9 @@ try {
     2,
     `turn 3 should probe cached (medium, daily) once then recovered (high, daily), saw ${JSON.stringify(multiCalls)}`,
   );
-  assert.equal(multiCalls[0]?.model, "gemini-3.8-flash-medium");
+  assert.equal(multiCalls[0]?.model, "gemini-4-hydrogen-medium");
   assert.match(multiCalls[0]?.url || "", /^https:\/\/daily-cloudcode-pa\.googleapis\.com\//);
-  assert.equal(multiCalls[1]?.model, "gemini-3.8-flash-high");
+  assert.equal(multiCalls[1]?.model, "gemini-4-hydrogen-high");
   assert.match(multiCalls[1]?.url || "", /^https:\/\/daily-cloudcode-pa\.googleapis\.com\//);
   clearCapacityRouteCache();
 
@@ -294,13 +299,13 @@ try {
   const prodRouteKey = resolveCapacityCandidates(
     { token: "test-token", projectId: "test-project" },
     "test-project",
-    "gemini-3.8-flash-high",
+    "gemini-4-hydrogen-high",
     "high",
     true,
   ).routeKey;
   rememberCapacityRoute(
     prodRouteKey,
-    "gemini-3.8-flash-medium",
+    "gemini-4-hydrogen-medium",
     "https://daily-cloudcode-pa.googleapis.com",
   );
   const prodFallbackCalls: { url: string; model?: string }[] = [];
@@ -309,7 +314,7 @@ try {
     const urlStr = String(url);
     prodFallbackCalls.push({ url: urlStr, model: payload.model });
     if (
-      payload.model === "gemini-3.8-flash-medium" &&
+      payload.model === "gemini-4-hydrogen-medium" &&
       urlStr.startsWith("https://cloudcode-pa.googleapis.com/")
     ) {
       return okSse("prod-medium");
@@ -323,7 +328,7 @@ try {
   ).result();
   assert.equal(prodTurn.stopReason, "stop", prodTurn.errorMessage);
   assert.deepEqual(rememberedCapacityRoute(prodRouteKey), {
-    runtimeModel: "gemini-3.8-flash-medium",
+    runtimeModel: "gemini-4-hydrogen-medium",
     endpoint: "https://cloudcode-pa.googleapis.com",
   });
   clearCapacityRouteCache();
@@ -333,21 +338,21 @@ try {
   const transportRouteKey = resolveCapacityCandidates(
     { token: "test-token", projectId: "test-project" },
     "test-project",
-    "gemini-3.8-flash-high",
+    "gemini-4-hydrogen-high",
     "high",
     true,
   ).routeKey;
   rememberCapacityRoute(
     transportRouteKey,
-    "gemini-3.8-flash-medium",
+    "gemini-4-hydrogen-medium",
     "https://daily-cloudcode-pa.googleapis.com",
   );
   const transportCalls: { url: string; model?: string }[] = [];
   globalThis.fetch = (async (url, init) => {
     const payload = JSON.parse(String(init?.body)) as { model?: string };
     transportCalls.push({ url: String(url), model: payload.model });
-    if (payload.model === "gemini-3.8-flash-medium") throw new Error("socket hang up");
-    return payload.model === "gemini-3.8-flash-high" ? okSse("recovered") : generic429();
+    if (payload.model === "gemini-4-hydrogen-medium") throw new Error("socket hang up");
+    return payload.model === "gemini-4-hydrogen-high" ? okSse("recovered") : generic429();
   }) as typeof fetch;
   const transportTurn = await streamAntigravity(
     model,
@@ -360,12 +365,12 @@ try {
 
   rememberCapacityRoute(
     transportRouteKey,
-    "gemini-3.8-flash-medium",
+    "gemini-4-hydrogen-medium",
     "https://daily-cloudcode-pa.googleapis.com",
   );
   globalThis.fetch = (async (_url, init) => {
     const payload = JSON.parse(String(init?.body)) as { model?: string };
-    if (payload.model === "gemini-3.8-flash-medium") {
+    if (payload.model === "gemini-4-hydrogen-medium") {
       return {
         ok: false,
         status: 503,
@@ -388,7 +393,7 @@ try {
   clearCapacityRouteCache();
   globalThis.fetch = (async (_url, init) => {
     const payload = JSON.parse(String(init?.body)) as { model?: string };
-    if (payload.model === "gemini-3.8-flash-medium") {
+    if (payload.model === "gemini-4-hydrogen-medium") {
       return new Response(
         'data: {"error":{"code":500,"message":"internal stream failure"}}\n\n',
         { status: 200 },
@@ -411,24 +416,24 @@ try {
   const throwProbeKey = resolveCapacityCandidates(
     { token: "test-token", projectId: "test-project" },
     "test-project",
-    "gemini-3.8-flash-high",
+    "gemini-4-hydrogen-high",
     "high",
     true,
   ).routeKey;
   rememberCapacityRoute(
     throwProbeKey,
-    "gemini-3.8-flash-medium",
+    "gemini-4-hydrogen-medium",
     "https://daily-cloudcode-pa.googleapis.com",
   );
   globalThis.fetch = (async (_url, init) => {
     const payload = JSON.parse(String(init?.body)) as { model?: string };
-    if (payload.model === "gemini-3.8-flash-medium") {
+    if (payload.model === "gemini-4-hydrogen-medium") {
       return new Response(
         'data: {"error":{"code":500,"message":"cached route stream failed"}}\n\n',
         { status: 200 },
       );
     }
-    return payload.model === "gemini-3.8-flash-high" ? okSse("recovered-from-sse-throw") : generic429();
+    return payload.model === "gemini-4-hydrogen-high" ? okSse("recovered-from-sse-throw") : generic429();
   }) as typeof fetch;
   const recoveredThrowTurn = await streamAntigravity(
     model,
@@ -445,7 +450,7 @@ try {
   globalThis.fetch = (async (url, init) => {
     const payload = JSON.parse(String(init?.body)) as { model?: string };
     proxyCalls.push({ url: String(url), model: payload.model });
-    return payload.model === "gemini-3.8-flash-medium" ? okSse("proxy") : generic429();
+    return payload.model === "gemini-4-hydrogen-medium" ? okSse("proxy") : generic429();
   }) as typeof fetch;
   const proxyTurn = await streamAntigravity(
     model,
@@ -457,10 +462,10 @@ try {
   assert.equal(rememberedCapacityRoute(transportRouteKey), undefined);
   delete process.env.ANTIGRAVITY_BASE_URL;
 
-  process.env.ANTIGRAVITY_RUNTIME_MODEL = "gemini-3.8-flash-low";
+  process.env.ANTIGRAVITY_RUNTIME_MODEL = "gemini-4-hydrogen-medium";
   globalThis.fetch = (async (_url, init) => {
     const payload = JSON.parse(String(init?.body)) as { model?: string };
-    return payload.model === "gemini-3.8-flash-high" ? okSse("runtime") : generic429();
+    return payload.model === "gemini-4-hydrogen-medium" ? okSse("runtime") : generic429();
   }) as typeof fetch;
   const runtimeTurn = await streamAntigravity(
     model,
@@ -479,9 +484,9 @@ try {
     const auth = new Headers(init?.headers).get("authorization") || "";
     acctCalls.push({ auth, model: payload.model });
     if (auth === "Bearer tok-a") {
-      return payload.model === "gemini-3.8-flash-medium" ? okSse("a") : generic429();
+      return payload.model === "gemini-4-hydrogen-medium" ? okSse("a") : generic429();
     }
-    return payload.model === "gemini-3.8-flash-high" ? okSse("b") : generic429();
+    return payload.model === "gemini-4-hydrogen-high" ? okSse("b") : generic429();
   }) as typeof fetch;
   const acctA = {
     apiKey: JSON.stringify({ token: "tok-a", projectId: "shared-proj" }),
@@ -507,7 +512,7 @@ try {
   ).result();
   assert.equal(bTurn1.stopReason, "stop", bTurn1.errorMessage);
   assert.equal(acctCalls.length, 1);
-  assert.equal(acctCalls[0]?.model, "gemini-3.8-flash-high");
+  assert.equal(acctCalls[0]?.model, "gemini-4-hydrogen-high");
   acctCalls.length = 0;
   const aTurn2 = await streamAntigravity(
     model,
@@ -522,7 +527,7 @@ try {
   ).result();
   assert.equal(aTurn2.stopReason, "stop", aTurn2.errorMessage);
   assert.equal(acctCalls.length, 1);
-  assert.equal(acctCalls[0]?.model, "gemini-3.8-flash-medium");
+  assert.equal(acctCalls[0]?.model, "gemini-4-hydrogen-medium");
   clearCapacityRouteCache();
 
   // Deterministic TTL expiry and 64-entry FIFO cap.

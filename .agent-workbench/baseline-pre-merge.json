@@ -1,0 +1,272 @@
+{
+  "schema": "v1",
+  "created_at": "2026-12-06T04:54:53.343Z",
+  "source_revision": "9341fa271542b166eaf9762509e3691bdfc4e899 (clean)",
+  "node_version": "v22.22.0",
+  "tests": [
+    {
+      "test_path": "scripts/test-accounts.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 682,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "exit 1 with no parseable error",
+          "error_class": "crash",
+          "assertion_location": "unknown",
+          "message_normalized": "exit 1 with no parseable error",
+          "message_hash": "6d2c52a8e32046400c687d7f13a1ee388b62f7500adfc744de04efac0e47f203"
+        }
+      ]
+    },
+    {
+      "test_path": "scripts/test-capacity-retry.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 772,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "The requested module '..<posixpath>' does not provide an export named 'capacityAttemptLimit'",
+          "error_class": "crash",
+          "assertion_location": "unknown",
+          "message_normalized": "The requested module '..<posixpath>' does not provide an export named 'capacityAttemptLimit'",
+          "message_hash": "57119d91fa96b426a2c6c3c07ce36deda12f0b0c6ddcc76c56e4f81d7bc4a2ac"
+        }
+      ]
+    },
+    {
+      "test_path": "scripts/test-enterprise-and-capacity.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 556,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "The requested module '..<posixpath>' does not provide an export named 'clearCapacityRouteCache'",
+          "error_class": "crash",
+          "assertion_location": "unknown",
+          "message_normalized": "The requested module '..<posixpath>' does not provide an export named 'clearCapacityRouteCache'",
+          "message_hash": "3dc8ca85ee01116d7c0f7aff407ca96c24515ba19058d604aa82943b0abf2cb1"
+        }
+      ]
+    },
+    {
+      "test_path": "scripts/test-extra-tools-toggle.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 1602,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-family.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 129,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-fetch-tool-toggle.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 600,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-http-proxy.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 175,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-image-gen.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 213,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-inline-system.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 335,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "The requested module '..<posixpath>' does not provide an export named 'inlineSystemInstruction'",
+          "error_class": "crash",
+          "assertion_location": "unknown",
+          "message_normalized": "The requested module '..<posixpath>' does not provide an export named 'inlineSystemInstruction'",
+          "message_hash": "34a878877bfe3ef56cb53d91d1a7f4a165ba60bfd734a453cea483e9d75895f5"
+        }
+      ]
+    },
+    {
+      "test_path": "scripts/test-model-discovery.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 908,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "The input did not match the regular expression /Live discovery probe: 5 passed, 1 failed/. Input:",
+          "error_class": "assert",
+          "assertion_location": "unknown",
+          "message_normalized": "The input did not match the regular expression /Live discovery probe: 5 passed, 1 failed/. Input:",
+          "message_hash": "5ea917f8e97551a5e9634e33ecae0ca155256a9972a16f1fef3c3283146601ed"
+        }
+      ]
+    },
+    {
+      "test_path": "scripts/test-model-pricing.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 407,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-model-routing.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 544,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "exit 1 with no parseable error",
+          "error_class": "crash",
+          "assertion_location": "unknown",
+          "message_normalized": "exit 1 with no parseable error",
+          "message_hash": "6d2c52a8e32046400c687d7f13a1ee388b62f7500adfc744de04efac0e47f203"
+        }
+      ]
+    },
+    {
+      "test_path": "scripts/test-native-images.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 2576,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-oauth-fetch.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 352,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-provider-registration.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 462,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-reader-foundations.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 1866,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-sanitize-text.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 134,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-search-citations.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 188,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-search.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 181,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-smart-balancer.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 813,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-stream-header-deadline.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 965,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-stream-recovery.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 1556,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-stream-sse.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 516,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-transcript-context.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 498,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-usage-formatter.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 400,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-web-fetch.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 740,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "the page is saved under the temp directory",
+          "error_class": "assert",
+          "assertion_location": "unknown",
+          "message_normalized": "the page is saved under the temp directory",
+          "message_hash": "81500df1217ef1559325984ee13644bf53f772567c169faef7c9e1dc419fc087"
+        }
+      ]
+    }
+  ]
+}

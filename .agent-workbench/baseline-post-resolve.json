@@ -1,0 +1,272 @@
+{
+  "schema": "v1",
+  "created_at": "2026-12-06T06:13:04.677Z",
+  "source_revision": "e629c32268207d385a5c6afecd11750900ec2f52 +WIP(dirty tracked files)",
+  "node_version": "v22.22.0",
+  "tests": [
+    {
+      "test_path": "scripts/test-accounts.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 572,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "exit 1 with no parseable error",
+          "error_class": "crash",
+          "assertion_location": "unknown",
+          "message_normalized": "exit 1 with no parseable error",
+          "message_hash": "6d2c52a8e32046400c687d7f13a1ee388b62f7500adfc744de04efac0e47f203"
+        }
+      ]
+    },
+    {
+      "test_path": "scripts/test-capacity-retry.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 2376,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-enterprise-and-capacity.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 906,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-extra-tools-toggle.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 1168,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-family.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 101,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-fetch-tool-toggle.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 766,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-http-proxy.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 481,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-image-gen.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 277,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-inline-system.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 695,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-lineup-oracle.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 780,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-lineup-projection.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 655,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-model-discovery.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 1120,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-model-pricing.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 500,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-model-routing.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 1062,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-native-images.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 3658,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-oauth-fetch.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 529,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-oauth-proxy.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 560,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-provider-registration.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 607,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-reader-foundations.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 2540,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-sanitize-text.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 181,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-search-citations.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 211,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-search.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 249,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-smart-balancer.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 854,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-stream-auth-invariant.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 101849,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-stream-header-deadline.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 958,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-stream-recovery.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 53314,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-stream-sse.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 726,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-transcript-context.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 667,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-usage-formatter.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 625,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-usage-handlers.ts",
+      "status": "pass",
+      "exit_code": 0,
+      "duration_ms": 586,
+      "truncated": false,
+      "failures": []
+    },
+    {
+      "test_path": "scripts/test-web-fetch.ts",
+      "status": "fail",
+      "exit_code": 1,
+      "duration_ms": 917,
+      "truncated": true,
+      "failures": [
+        {
+          "test_name": "the page is saved under the temp directory",
+          "error_class": "assert",
+          "assertion_location": "unknown",
+          "message_normalized": "the page is saved under the temp directory",
+          "message_hash": "81500df1217ef1559325984ee13644bf53f772567c169faef7c9e1dc419fc087"
+        }
+      ]
+    }
+  ]
+}
