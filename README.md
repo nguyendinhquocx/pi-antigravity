@@ -6,7 +6,7 @@
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=github)](https://github.com/sponsors/Rahularya01)
 [![omp status](https://omppackages.com/badge/pi-antigravity.svg)](https://omppackages.com/packages/pi-antigravity)
 
-**pi-antigravity** is a [Pi Coding Agent](https://pi.dev) provider that lets Pi talk directly to Google Antigravity / Cloud Code Assist models — Gemini, plus the Claude and GPT-OSS models Antigravity also advertises. Sign in with Google, pick a model, and go. Under the hood it handles OAuth login, native streaming, model routing, and quota diagnostics itself, so it never shells out to an external Antigravity CLI.
+**pi-antigravity** is a [Pi Coding Agent](https://pi.dev) provider that lets Pi talk directly to Google Antigravity / Cloud Code Assist models. Sign in with Google, pick a model, and go. This fork currently exposes `gemini-4-hydrogen` only; see [Models and routing](#models-and-routing). Under the hood it handles OAuth login, native streaming, model routing, and quota diagnostics itself, so it never shells out to an external Antigravity CLI.
 
 Using [OpenCode](https://opencode.ai) instead of Pi? Install the companion plugin [`@rahularya01/opencode-antigravity`](https://www.npmjs.com/package/@rahularya01/opencode-antigravity).
 
@@ -59,10 +59,10 @@ Restart Pi (or run `/reload`) after installation. To update the npm package late
 
 1. Start Pi and run `/login antigravity`.
 2. Complete Google sign-in in your browser.
-3. Select a model, for example:
+3. Select a model:
 
    ```text
-   /model antigravity/gemini-3.8-flash
+   /model antigravity/gemini-4-hydrogen
    ```
 
 4. Start working. If a request fails, run `/antigravity.doctor` for sanitized diagnostics.
@@ -182,9 +182,11 @@ The native API returns in-memory image/text blocks and does not save files. Inpu
 
 Pi accepts text and image attachments for Gemini models through this provider. There is no built-in video attachment or `read_video` tool; for a local clip, extract representative frames and attach them as images. Extensions using Pi's `before_provider_request` hook can add `inlineData` video parts directly to the outgoing Gemini payload (`request.contents` for Cloud Code Assist, `contents` for Gemini Enterprise). The transport passes those parts through unchanged. Video acceptance by the upstream Antigravity endpoint has not been verified.
 
-After you sign in, the provider refreshes its catalog from Antigravity (`fetchAvailableModels`) and groups runtime thinking variants into public Pi model IDs. Newly enabled models — for example Gemini 4 Argon or Gemini 4 Hydrogen — become selectable after that refresh without waiting for an extension release. A last-known-good cache is kept for offline/cold start; the static table below is only the conservative fallback and a routing reference.
+After you sign in, the provider refreshes its catalog from Antigravity (`fetchAvailableModels`) and groups runtime thinking variants into public Pi model IDs. This fork then projects every catalog source (bootstrap, refresh, publish) through a single lineup projection (`src/models/lineup.ts`): only `gemini-4-hydrogen` is registered and selectable, and a request carrying a model id outside the lineup fails before any API request is sent. A last-known-good cache is kept for offline/cold start; when the cache lacks the lineup entry, the bootstrap hydrogen card and its routing are kept so the model stays usable. The static table below is upstream's routing reference; rows other than hydrogen describe models this fork keeps hidden.
 
-Gemini 4 Argon is advertised only when the client version is current and the account is entitled. After upgrading, run `/antigravity.refresh` (or start any session; print mode refreshes before the prompt) and select `antigravity/gemini-4-argon`. Updating the client version does not grant entitlement. Headless `pi -p` resolves `--model` before extensions run, so the first invocation after an upgrade can still print `Using custom model id`; the request is routed from the refreshed catalog, and the next invocation reads the persisted list.
+When Google rotates the lineup, the in-repo touchpoint is `src/models/lineup.ts` only; the owner's laptop policy files (`model-policy.json`, `model-policy.test.ts`, `tests/test_model_policy.py`) mirror the list.
+
+In this fork `antigravity/gemini-4-argon` stays hidden behind the lineup projection; the entitlement notes below describe upstream behavior and apply only when the lineup is widened. Gemini 4 Argon is advertised only when the client version is current and the account is entitled. After upgrading, run `/antigravity.refresh` (or start any session; print mode refreshes before the prompt) and select `antigravity/gemini-4-argon`. Updating the client version does not grant entitlement. Headless `pi -p` resolves `--model` before extensions run, so the first invocation after an upgrade can still print `Using custom model id`; the request is routed from the refreshed catalog, and the next invocation reads the persisted list.
 
 Long sessions that switch providers are the highest-risk setup for tool-observation mimicry on Gemini 3.x. Foreign tool calls are flattened into `[Observation from ...]` text, and a model can imitate those logs instead of making a real tool call. Finish a task on one provider before switching.
 
@@ -196,13 +198,14 @@ Use `/antigravity.refresh` to bypass the four-hour cache, or `/antigravity.model
 
 ### Why Claude and GPT-OSS appear
 
-Antigravity / Cloud Code Assist exposes a multi-provider catalog. Depending on your account, its Google-authenticated API can advertise Google Gemini models alongside Claude models served through Anthropic Vertex and GPT-OSS served through OpenAI Vertex. This extension intentionally exposes those advertised Claude and GPT-OSS models through the single `antigravity` provider; they are not separate Pi providers and do not use a separate Anthropic or OpenAI login.
+This fork hides the advertised Claude and GPT-OSS models behind the lineup projection; what follows explains the upstream multi-provider catalog that projection filters. Antigravity / Cloud Code Assist exposes a multi-provider catalog. Depending on your account, its Google-authenticated API can advertise Google Gemini models alongside Claude models served through Anthropic Vertex and GPT-OSS served through OpenAI Vertex. This extension intentionally exposes those advertised Claude and GPT-OSS models through the single `antigravity` provider; they are not separate Pi providers and do not use a separate Anthropic or OpenAI login.
 
 The backend's display labels do not always match its runtime IDs. For example, `gemini-3.5-flash-extra-low`, `gemini-3.5-flash-low`, and `gemini-3-flash-agent` can be displayed as Gemini 3.5 Flash Low, Medium, and High. All supported models send integer `thinkingBudget` (Gemini 3.8/3.7/3.6: -1/4000/1000/0, Gemini 3.5: 10000/4000/1000/0, Gemini 3.1 Pro: 10001/1001/0, Claude: 1024/0, GPT-OSS: 8192/0) matching the official Antigravity CLI wire format.
 
 <!-- prettier-ignore -->
 | Public model ID | Input | Thinking levels shown | Max output tokens | Request routing |
 | --- | --- | --- | --- | --- |
+| `gemini-4-hydrogen` | Text, image | Low, Medium, High, Xhigh | 262,144 | off/minimal → `gemini-4-hydrogen-low`; low → `gemini-4-hydrogen-low`; medium → `gemini-4-hydrogen-medium`; high → `gemini-4-hydrogen-high`; xhigh → `gemini-4-hydrogen-xhigh` |
 | `gemini-3.8-flash` | Text, image | Low, Medium, High | 65,536 | low → `gemini-3.8-flash-low`; medium → `gemini-3.8-flash-medium`; high → `gemini-3.8-flash-high` |
 | `gemini-3.7-flash` | Text, image | Low, Medium, High | 65,536 | low → `gemini-3.7-flash-low`; medium → `gemini-3.7-flash-medium`; high → `gemini-3.7-flash-high` |
 | `gemini-3.6-flash` | Text, image | Low, Medium, High | 65,536 | low → `gemini-3.6-flash-low`; medium → `gemini-3.6-flash-medium`; high → `gemini-3.6-flash-high` |
@@ -217,12 +220,7 @@ To limit which models Pi cycles through, enable specific entries in `~/.pi/agent
 ```json
 {
   "models": {
-    "antigravity/gemini-3.8-flash": { "enabled": true },
-    "antigravity/gemini-3.7-flash": { "enabled": true },
-    "antigravity/gemini-3.6-flash": { "enabled": true },
-    "antigravity/gemini-3.5-flash": { "enabled": true },
-    "antigravity/gemini-3.1-pro": { "enabled": true },
-    "antigravity/claude-sonnet-4-6": { "enabled": true }
+    "antigravity/gemini-4-hydrogen": { "enabled": true }
   }
 }
 ```
@@ -292,7 +290,7 @@ All assembled system parts (including extracted Skill blocks) are measured toget
 
 ### Latency
 
-Provider requests reuse a keep-alive connection pool when the runtime supports it, so consecutive turns do not repeat the DNS, TCP, and TLS handshake. When `HTTP_PROXY`, `HTTPS_PROXY`, or `ALL_PROXY` is set, that pool is skipped so Pi's proxy-aware dispatcher is used instead. The connection is opened on the first Antigravity request rather than at Pi startup, so other extensions are not stalled by an unauthenticated handshake. When `ANTIGRAVITY_PROXY` is set, OAuth and provider API requests instead use npm Undici fetch with a request-local `ProxyAgent`; this explicit provider proxy takes precedence for those requests without mutating the standard proxy environment variables or the process-global dispatcher. For the lowest time-to-first-token, pick a fast runtime: `gemini-3.8-flash` with reasoning off routes to `gemini-3.8-flash-low` at thinking level `LOW`. Setting `ANTIGRAVITY_PROJECT_ID` also removes the project-discovery round-trip when credentials do not already carry a project ID.
+Provider requests reuse a keep-alive connection pool when the runtime supports it, so consecutive turns do not repeat the DNS, TCP, and TLS handshake. When `HTTP_PROXY`, `HTTPS_PROXY`, or `ALL_PROXY` is set, that pool is skipped so Pi's proxy-aware dispatcher is used instead. The connection is opened on the first Antigravity request rather than at Pi startup, so other extensions are not stalled by an unauthenticated handshake. When `ANTIGRAVITY_PROXY` is set, OAuth and provider API requests instead use npm Undici fetch with a request-local `ProxyAgent`; this explicit provider proxy takes precedence for those requests without mutating the standard proxy environment variables or the process-global dispatcher. For the lowest time-to-first-token, pick `gemini-4-hydrogen` with reasoning off: the `off` effort routes to `gemini-4-hydrogen-low`. Setting `ANTIGRAVITY_PROJECT_ID` also removes the project-discovery round-trip when credentials do not already carry a project ID.
 
 ## Troubleshooting
 
@@ -302,7 +300,7 @@ Provider requests reuse a keep-alive connection pool when the runtime supports i
   - **Paste (no extra setup):** Run `/login antigravity`, open the shown URL and complete Google sign-in in _any_ browser. When it redirects to `http://localhost:51121/oauth-callback?…` and fails to load, copy that full URL from the address bar and paste it into the prompt Pi shows. The code is single-use and expires quickly, so paste promptly.
   - **SSH tunnel (reusable):** From the machine with the browser, run `ssh -N -L 51121:127.0.0.1:51121 <user>@<server>` and keep it open, then run `/login antigravity` on the server. The redirect to `localhost:51121` tunnels through to the local callback automatically.
 - **OAuth callback will not start:** Ensure port `51121` is free and `ANTIGRAVITY_CALLBACK_HOST` is a permitted loopback address.
-- **Model is unavailable:** Run `/antigravity.refresh`, then select a model from the updated list. Availability is account- and service-dependent; a generic resource-exhausted response alone does not prove a model was retired. Discovery uses the backend's recommended model list when supplied, since the raw catalog can retain old runtime IDs. If a resumed session selects a model removed by discovery, select another model; static routes and compatibility fallbacks do not restore models absent from the refreshed catalog.
+- **Model is unavailable:** Run `/antigravity.refresh`, then select a model from the updated list. Availability is account- and service-dependent; a generic resource-exhausted response alone does not prove a model was retired. Discovery uses the backend's recommended model list when supplied, since the raw catalog can retain old runtime IDs. If a resumed session selects a model removed by discovery, select another model; static routes and compatibility fallbacks do not restore models absent from the refreshed catalog. In this fork, a model id outside the lineup errors with "absent from the current catalog" and sends no request; switch to `antigravity/gemini-4-hydrogen`.
 - **Claude/GPT tool-call schema error:** Upgrade to the latest package release. The provider adapts Pi's JSON Schema tool definitions for the Cloud Code Assist custom-tool bridge.
 - **Quota or rate limit:** Run `/antigravity.usage`. A `429` response usually indicates quota or rate limiting; changing models may still draw from the same shared pool.
 - **Need a safe diagnostic:** `/antigravity.doctor` redacts recognized secrets from its error output. Still review output before sharing it publicly.
