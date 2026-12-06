@@ -115,6 +115,16 @@ export type ProjectedLineup = {
   fallbackApplied: boolean;
 };
 
+export type ProjectionOptions = {
+  /**
+   * When false (default), persisted/stale-cached routing is IGNORED and the
+   * bootstrap lineup routing wins — a stale runtime ID must not survive an
+   * offline startup. Only a fresh online discovery pass may pass true and let
+   * its routing override the bootstrap.
+   */
+  trustSourceRouting?: boolean;
+};
+
 /**
  * The single projection: filter every catalog source down to the lineup, keep
  * lineup metadata as the authority for exposed entries, let discovery routing
@@ -125,7 +135,9 @@ export type ProjectedLineup = {
 export function applyLineupProjection(
   models: readonly AntigravityModelConfig[],
   routing: Readonly<Record<string, AntigravityRouting>>,
+  options?: ProjectionOptions,
 ): ProjectedLineup {
+  const trustSourceRouting = options?.trustSourceRouting === true;
   const outModels: AntigravityModelConfig[] = [];
   const outRouting: Record<string, AntigravityRouting> = {};
   let fallbackApplied = false;
@@ -150,12 +162,13 @@ export function applyLineupProjection(
     outModels.push({ ...entry, thinkingLevelMap: map });
 
     const sourceRouting = routing[entry.id];
-    if (sourceRouting) {
-      // Discovery routing wins while online (fresh backend advertisement).
+    if (sourceRouting && trustSourceRouting) {
+      // Only a fresh online discovery pass may override the bootstrap route;
+      // persisted/stale cache routing never survives an offline startup.
       outRouting[entry.id] = sourceRouting;
     } else {
       outRouting[entry.id] = LINEUP_ROUTING[entry.id] ?? { defaultRequestId: entry.id };
-      if (source !== undefined) fallbackApplied = true;
+      if (source !== undefined && sourceRouting) fallbackApplied = true;
     }
   }
 

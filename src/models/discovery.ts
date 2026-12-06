@@ -130,9 +130,9 @@ export async function refreshAntigravityModels(
     if (context.signal.aborted) return current.models;
     const next = resolvedCatalog(discovered, current);
     // The single lineup projection: filter the freshly discovered catalog down
-    // to the lineup before it is applied, published, or returned. Routing for
-    // lineup ids discovered from the backend wins over the bootstrap route.
-    const projected = applyLineupProjection(next.models, next.routing);
+    // to the lineup before it is applied, published, or returned. This is a
+    // fresh ONLINE discovery pass, so backend routing wins over the bootstrap.
+    const projected = applyLineupProjection(next.models, next.routing, { trustSourceRouting: true });
     if (projected.models.length > 0 && discovered.models.length > 0) {
       applyAntigravityCatalog(projected);
       const refreshedAt = Date.now();

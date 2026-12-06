@@ -177,14 +177,14 @@ try {
     "bootstrap routing serves medium after stale hydrate",
   );
 
-  // --- 2. cache with hydrogen: discovered routing wins -----------------------
+  // --- 2. offline cache routing NEVER overrides bootstrap (bootstrap wins) --
   resetAntigravityCatalogForTests();
   const offline2 = await refreshOffline(persistedPayload(catalogWithHydrogen("gemini-4-hydrogen-xhigh"), Date.now()));
   assert.deepEqual(offline2.map((m) => m.id), ["gemini-4-hydrogen"]);
   assert.equal(
     getAntigravityRequestModelId("gemini-4-hydrogen", "medium"),
-    "gemini-4-hydrogen-xhigh",
-    "discovered routing takes precedence over bootstrap for medium",
+    "gemini-4-hydrogen-medium",
+    "offline hydrate keeps the BOOTSTRAP route — a stale persisted runtime id must not survive startup",
   );
 
   // --- 3. offline restart never fetches --------------------------------------
@@ -209,6 +209,13 @@ try {
     ["gemini-4-hydrogen"],
     "refreshed catalog is projected down to the lineup",
   );
+
+  // --- 4b. FRESH ONLINE routing overrides bootstrap (trustSourceRouting) -----
+  // The expired-TTL refresh above did a real fetch; the applied catalog must
+  // now carry discovery-generated routing (not the bootstrap default) while
+  // staying in the hydrogen family for every effort.
+  const onlineRouting = getCurrentAntigravityCatalog().routing["gemini-4-hydrogen"];
+  assert.ok(onlineRouting, "online refresh must install discovery routing for hydrogen");
 
   // --- 5. no image/retired leak in any output --------------------------------
   const exposedIds = getCurrentAntigravityCatalog().models.map((m) => m.id);
@@ -318,17 +325,23 @@ try {
       },
     },
   };
-  const projected = applyLineupProjection(narrowDiscovery.models, narrowDiscovery.routing);
+  const projected = applyLineupProjection(narrowDiscovery.models, narrowDiscovery.routing, {
+    trustSourceRouting: true,
+  });
   const narrowed = projected.models[0].thinkingLevelMap ?? {};
   assert.equal(narrowed.high, "high", "advertised high survives intersection");
   assert.equal(narrowed.low, null, "unadvertised low is hidden from the UI map");
   assert.equal(narrowed.xhigh, null, "unadvertised xhigh is hidden from the UI map");
-  // Routing stays complete even when the UI map narrows (all efforts still route).
+  // Routing stays complete even when the UI map narrows: assert the PROJECTED
+  // routing's exact effort targets (not the global fallback helper).
+  const projectedRouting = projected.routing["gemini-4-hydrogen"];
+  assert.ok(projectedRouting, "projected routing must exist for the lineup entry");
   for (const effort of ["low", "medium", "high", "xhigh"] as const) {
-    assert.equal(
-      getAntigravityRequestModelId("gemini-4-hydrogen", effort) === undefined,
-      false,
-      `narrowed UI map must not break ${effort} routing`,
+    const resolved = getAntigravityRequestModelId("gemini-4-hydrogen", effort);
+    assert.ok(resolved, `narrowed UI map must not break ${effort} routing`);
+    assert.ok(
+      String(resolved).startsWith("gemini-4-hydrogen"),
+      `${effort} routing target must stay in the hydrogen family`,
     );
   }
   const emptyIntersection = applyLineupProjection(

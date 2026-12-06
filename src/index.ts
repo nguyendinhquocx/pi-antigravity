@@ -420,8 +420,11 @@ export default function (pi: ExtensionAPI): void {
           if (discovered.models.length > 0) {
             // Same single projection as refreshAntigravityModels — never apply a
             // raw discovered catalog (it would resurrect retired models and
-            // open the retired-gate for the next turn).
-            models.applyAntigravityCatalog(models.applyLineupProjection(next.models, next.routing));
+            // open the retired-gate for the next turn). Fresh ONLINE pass:
+            // backend routing wins over the bootstrap.
+            models.applyAntigravityCatalog(
+              models.applyLineupProjection(next.models, next.routing, { trustSourceRouting: true }),
+            );
           }
         }
         const catalog = getCurrentAntigravityCatalog();
