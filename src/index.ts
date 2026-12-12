@@ -158,6 +158,29 @@ async function withMultiAccountUsage(
     const msg = error instanceof Error ? error.message : String(error);
     emitCommandOutput(ctx, `Antigravity usage failed: ${msg}`, "warning");
   }
+  return undefined;
+}
+
+const ACP_MARKER_CREDENTIALS: OAuthCredentials = {
+  access: ACP_AUTH_SENTINEL,
+  refresh: ACP_AUTH_SENTINEL,
+  expires: Number.MAX_SAFE_INTEGER,
+};
+
+async function loginViaAgy(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials> {
+  await runAgyLogin({
+    signal: callbacks.signal,
+    onProgress: (msg) => callbacks.onProgress?.(msg),
+  });
+  return { ...ACP_MARKER_CREDENTIALS };
+}
+
+async function refreshViaAgy(): Promise<OAuthCredentials> {
+  return { ...ACP_MARKER_CREDENTIALS };
+}
+
+function getAcpApiKey(): string {
+  return ACP_AUTH_SENTINEL;
 }
 
 type CompatApiProviderRegistrar = (provider: {
@@ -177,7 +200,7 @@ type CompatImagesProviderRegistrar = (provider: {
  * Stays fully sync at startup — the registered stream functions lazily load
  * their implementation on first call.
  */
-function registerCompatApiProvider(): void {
+function registerCompatApiProvider(streamHandler: StreamHandler): void {
   const register = (piAiCompat as { registerApiProvider?: CompatApiProviderRegistrar })
     .registerApiProvider;
   if (typeof register === "function") {
@@ -201,12 +224,36 @@ function registerCompatApiProvider(): void {
 }
 
 export default function (pi: ExtensionAPI): void {
-  registerCompatApiProvider();
+  const acpManager = new AcpSessionManager();
+  let persistedAcpSessionId: string | undefined;
 
-  // Print and RPC modes do not refresh catalogs before resolving --model. Refresh on
-  // session start so a stale 1.2.x cache is replaced before the prompt, and so the next
-  // headless process hydrates Gemini 4 from the persisted store (#93).
+  if (typeof pi.getMcpServers === "function") {
+    acpManager.setMcpServersProvider(() => pi.getMcpServers());
+  }
+  if (typeof pi.appendEntry === "function") {
+    acpManager.setSessionPersistenceCallback((sessionId, cwd) => {
+      persistedAcpSessionId = sessionId;
+      try {
+        pi.appendEntry(ACP_SESSION_ENTRY_TYPE, { sessionId, cwd });
+      } catch {
+        // Session persistence is best-effort (e.g. in-memory print mode).
+      }
+    });
+  }
+
+  const streamAcpOnly: StreamHandler = (model, context, options) =>
+    streamAntigravityAcp(model, context, options, acpManager, {
+      resumeSessionId: persistedAcpSessionId,
+      cwd: acpManager.ui.context?.cwd,
+    });
+
+  registerCompatApiProvider(streamAcpOnly);
+
+  // Refresh the catalog from `agy models` on session start so newly enabled models
+  // are available in both interactive and headless print modes.
   pi.on("session_start", async (_event, ctx) => {
+    acpManager.ui.setContext(ctx);
+    persistedAcpSessionId = findPersistedAcpSessionId(ctx);
     if (process.env.PI_OFFLINE !== undefined) return;
     if (typeof ctx.modelRegistry?.refresh !== "function") return;
     try {
@@ -214,8 +261,61 @@ export default function (pi: ExtensionAPI): void {
       if (ctx.hasUI) void refresh.catch(() => {});
       else await refresh;
     } catch {
-      // Last-known-good catalog stays in place. Forced refreshes still report via the command.
+      // Last-known-good catalog stays in place. Forced refreshes report via /antigravity.refresh.
     }
+  });
+
+  pi.on("before_agent_start", (_event, ctx) => {
+    acpManager.ui.setContext(ctx);
+  });
+
+  pi.on("model_select", async (event, ctx) => {
+    acpManager.ui.setContext(ctx);
+    if (event.model.provider !== PROVIDER_ID) return;
+    if (!acpManager.getSnapshot().alive) return;
+    try {
+      await acpManager.syncModelAndThinking({
+        modelId: event.model.id,
+        thinkingLevel: ctx.thinkingLevel,
+      });
+    } catch {
+      // Next prompt will re-sync cleanly.
+    }
+  });
+
+  pi.on("thinking_level_select", async (event, ctx) => {
+    acpManager.ui.setContext(ctx);
+    if (ctx.model?.provider !== PROVIDER_ID) return;
+    if (!acpManager.getSnapshot().alive) return;
+    try {
+      await acpManager.syncModelAndThinking({
+        modelId: ctx.model.id,
+        thinkingLevel: event.level,
+      });
+    } catch {
+      // Next prompt will re-sync cleanly.
+    }
+  });
+
+  pi.on("session_before_switch", async () => {
+    persistedAcpSessionId = undefined;
+    await acpManager.resetSession();
+  });
+
+  pi.on("session_before_fork", async () => {
+    persistedAcpSessionId = undefined;
+    await acpManager.resetSession();
+  });
+
+  pi.on("session_tree", async () => {
+    persistedAcpSessionId = undefined;
+    await acpManager.resetSession();
+  });
+
+  pi.on("session_shutdown", async () => {
+    persistedAcpSessionId = undefined;
+    await acpManager.shutdown();
+    await shutdownScopedAcpHelper();
   });
 
   const initialCatalog = getCurrentAntigravityCatalog();
@@ -226,7 +326,7 @@ export default function (pi: ExtensionAPI): void {
   // selectable chat models.
   const providerConfig = {
     name: PROVIDER_NAME,
-    baseUrl: DEFAULT_ENDPOINT,
+    baseUrl: ACP_BASE_URL,
     api: ANTIGRAVITY_API,
     models: [...initialCatalog.models],
     refreshModels: async (context: Parameters<typeof refreshAntigravityModels>[0]) => {
@@ -236,26 +336,166 @@ export default function (pi: ExtensionAPI): void {
     },
     oauth: {
       name: PROVIDER_NAME,
-      // Antigravity access is quota-backed by the Google account, not metered per token.
-      // Pi uses this for the footer's (sub) marker and subscription-aware cost display.
+      // Antigravity access is quota-backed by the user's official `agy` CLI account.
       isSubscription: true,
-      login: loginAndRemember,
-      refreshToken: refreshAndRemember,
-      getApiKey,
+      login: loginViaAgy,
+      refreshToken: refreshViaAgy,
+      getApiKey: getAcpApiKey,
     },
-    streamSimple: streamAntigravity,
-    images: {
-      [ANTIGRAVITY_IMAGE_API]: {
-        generateImages: generateAntigravityImages,
-      },
-    },
+    streamSimple: streamAcpOnly,
   };
 
-  // Pi 0.86 types are chat-only; newer Pi accepts mixed-operation models and images.
   pi.registerProvider(
     PROVIDER_ID,
     providerConfig as unknown as Parameters<typeof pi.registerProvider>[1],
   );
+
+  pi.registerCommand("antigravity.acp", {
+    description:
+      "Inspect or configure Antigravity ACP (status | mode <default|accept-edits|auto|plan> | auto-approve [on|off] | reset | login)",
+    handler: async (args, ctx) => {
+      acpManager.ui.setContext(ctx);
+      const tokens = (args || "").trim().split(/\s+/).filter(Boolean);
+      const sub = (tokens[0] || "status").toLowerCase();
+
+      try {
+        if (sub === "mode") {
+          const requested = (tokens[1] || "").toLowerCase();
+          if (!requested || !isValidAcpMode(requested)) {
+            emitCommandOutput(
+              ctx,
+              `Current ACP mode: ${acpManager.currentMode}\nUsage: /antigravity.acp mode <${ACP_MODES.join("|")}>`,
+              "info",
+            );
+            return;
+          }
+          await acpManager.setMode(requested);
+          emitCommandOutput(ctx, `Antigravity ACP mode set to: ${requested}`, "info");
+          return;
+        }
+
+        if (sub === "auto-approve" || sub === "autoapprove") {
+          const flag = (tokens[1] || "").toLowerCase();
+          if (flag === "on" || flag === "true" || flag === "1") {
+            acpManager.setAutoApprove(true);
+            emitCommandOutput(
+              ctx,
+              "Antigravity ACP auto-approve: ENABLED. Permission prompts will be approved automatically.",
+              "warning",
+            );
+            return;
+          }
+          if (flag === "off" || flag === "false" || flag === "0") {
+            acpManager.setAutoApprove(false);
+            emitCommandOutput(
+              ctx,
+              "Antigravity ACP auto-approve: DISABLED. Permission prompts will ask in Pi UI.",
+              "info",
+            );
+            return;
+          }
+          emitCommandOutput(
+            ctx,
+            `Antigravity ACP auto-approve: ${acpManager.isAutoApprove ? "ENABLED" : "DISABLED"}\nUsage: /antigravity.acp auto-approve <on|off>`,
+            "info",
+          );
+          return;
+        }
+
+        if (sub === "reset") {
+          persistedAcpSessionId = undefined;
+          await acpManager.resetSession();
+          emitCommandOutput(
+            ctx,
+            "Antigravity ACP session reset. The next prompt will start a fresh ACP session.",
+            "info",
+          );
+          return;
+        }
+
+        if (sub === "login") {
+          if (ctx.hasUI) ctx.ui.notify("Launching `agy acp --login`…", "info");
+          await runAgyLogin();
+          emitCommandOutput(ctx, "Antigravity CLI (`agy`) login completed.", "info");
+          return;
+        }
+
+        if (sub === "commands") {
+          let snap = acpManager.getSnapshot();
+          if (!snap.alive) {
+            await acpManager.ensureSession({
+              cwd: ctx.cwd,
+              resumeSessionId: persistedAcpSessionId,
+            });
+            snap = acpManager.getSnapshot();
+          }
+          if (snap.availableCommands.length === 0) {
+            emitCommandOutput(ctx, "No slash commands reported by Antigravity ACP yet.", "info");
+            return;
+          }
+          const cmdLines = [
+            `Antigravity ACP commands & skills (${snap.availableCommands.length}):`,
+            "",
+            ...snap.availableCommands.map(
+              (c) => `  /${c.name}${c.description ? ` — ${c.description.split("\n")[0]}` : ""}`,
+            ),
+            "",
+            "Run any Antigravity command directly with: /antigravity.acp run /<command> [args]",
+          ];
+          emitCommandOutput(ctx, cmdLines.join("\n"), "info");
+          return;
+        }
+
+        if (sub === "run") {
+          const forward = (args || "")
+            .trim()
+            .replace(/^run\s+/i, "")
+            .trim();
+          if (!forward) {
+            emitCommandOutput(
+              ctx,
+              "Usage: /antigravity.acp run /<agy-command> [args]  (e.g. /antigravity.acp run /plan refactor auth)",
+              "warning",
+            );
+            return;
+          }
+          const payload = forward.startsWith("/") ? forward : `/${forward}`;
+          if (typeof pi.sendUserMessage === "function") {
+            pi.sendUserMessage(payload, { expandPromptTemplates: false });
+          } else {
+            emitCommandOutput(ctx, `Send this prompt in chat: ${payload}`, "info");
+          }
+          return;
+        }
+
+        const snap = acpManager.getSnapshot();
+        const lines = [
+          "Antigravity ACP",
+          `transport=${describeAntigravityTransport()}`,
+          `serverAlive=${snap.alive}`,
+          `agentVersion=${snap.agentVersion || "not-started"}`,
+          `tier=${snap.tierName || "unknown"}`,
+          `sessionId=${snap.sessionId || persistedAcpSessionId || "none"}`,
+          `mode=${snap.mode}`,
+          `autoApprove=${snap.autoApprove ? "enabled" : "disabled"}`,
+          `piToolsBridged=${snap.piToolsBridged}`,
+          `activeModel=${snap.modelId || "default"}${snap.thoughtLevel ? ` (${snap.thoughtLevel})` : ""}`,
+          "",
+          "Usage:",
+          `  /antigravity.acp mode <${ACP_MODES.join("|")}>`,
+          "  /antigravity.acp auto-approve <on|off>",
+          "  /antigravity.acp commands",
+          "  /antigravity.acp run /<command> [args]",
+          "  /antigravity.acp reset",
+          "  /antigravity.acp login",
+        ];
+        emitCommandOutput(ctx, lines.join("\n"), "info");
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        emitCommandOutput(ctx, `Antigravity ACP command failed: ${redactSecrets(msg)}`, "error");
+      }
+    },
+  });
 
   pi.registerCommand("antigravity.usage", {
     description:
@@ -316,22 +556,22 @@ export default function (pi: ExtensionAPI): void {
         );
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
-        emitCommandOutput(ctx, msg, "error");
+        emitCommandOutput(ctx, `Antigravity models failed: ${redactSecrets(msg)}`, "warning");
       }
     },
   });
 
   pi.registerCommand("antigravity.credits", {
-    description: "Check remaining AI credits or toggle overages (/antigravity.credits [on|off])",
+    description: "Check or toggle `useG1Credits` in official `agy` CLI settings",
     handler: async (args, ctx) => {
-      const mode = args.trim().toLowerCase();
+      const mode = (args || "").trim().toLowerCase();
       try {
         if (mode === "on" || mode === "enable" || mode === "true" || mode === "1") {
           const { setCreditsEnabled } = await loadCredits();
           setCreditsEnabled(true);
           emitCommandOutput(
             ctx,
-            "Antigravity AI credit overages: ENABLED.\nRequests will supply enabledCreditTypes: ['GOOGLE_ONE_AI'] to use credit balance when standard quota is exhausted.",
+            "Antigravity AI credit overages (`useG1Credits`): ENABLED in official `agy` settings.",
             "info",
           );
           return;
@@ -341,7 +581,7 @@ export default function (pi: ExtensionAPI): void {
           setCreditsEnabled(false);
           emitCommandOutput(
             ctx,
-            "Antigravity AI credit overages: DISABLED.\nRequests will not tap into AI credits.",
+            "Antigravity AI credit overages (`useG1Credits`): DISABLED in official `agy` settings.",
             "info",
           );
           return;
@@ -385,13 +625,13 @@ export default function (pi: ExtensionAPI): void {
         emitCommandOutput(ctx, lines.join("\n"), "info");
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
-        emitCommandOutput(ctx, `Failed to query or update credit settings: ${msg}`, "error");
+        emitCommandOutput(ctx, `Failed to update agy credit settings: ${msg}`, "error");
       }
     },
   });
 
   pi.registerCommand("antigravity.refresh", {
-    description: "Force refresh Antigravity dynamic model catalog",
+    description: "Force refresh Antigravity models from the official `agy` CLI",
     handler: async (_args, ctx) => {
       const usage = await loadUsage();
       const apiKey = await usage.resolveApiKeyFromContext(ctx);
@@ -489,14 +729,14 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerCommand("antigravity.image", {
     description:
-      "Generate an image via Antigravity (usage: /antigravity.image [--ratio 16:9] <prompt>)",
+      "Generate an image via official `agy acp` (usage: /antigravity.image [--ratio 16:9] [--path file.png] <prompt>)",
     handler: async (args, ctx) => {
       const [imageTools, security] = await Promise.all([loadImageTools(), loadSecurity()]);
       const parsed = imageTools.parseImageCommandArgs(args || "");
       if (!parsed.prompt) {
         emitCommandOutput(
           ctx,
-          "Usage: /antigravity.image [--ratio 16:9] [--model gemini-3-pro-image] [--path file.png] <prompt>",
+          "Usage: /antigravity.image [--ratio 16:9] [--path file.png] <prompt>",
           "warning",
         );
         return;
@@ -517,11 +757,11 @@ export default function (pi: ExtensionAPI): void {
           apiKey,
           cwd: ctx.cwd,
           prompt: parsed.prompt,
+          cwd: ctx.cwd,
           aspectRatio: parsed.aspectRatio,
-          model: parsed.model,
           path: parsed.path,
         });
-        emitCommandOutput(ctx, `Saved image to ${result.savedPaths.join(", ")}`);
+        emitCommandOutput(ctx, `Saved image to ${result.savedPath}`);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         emitCommandOutput(
@@ -535,7 +775,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerCommand("antigravity.search", {
     description:
-      "Search the web via Antigravity Grounding (usage: /antigravity.search [--thinking] [--url <url>] <query>)",
+      "Search the web via official `agy acp` (usage: /antigravity.search [--thinking] [--url <url>] <query>)",
     handler: async (args, ctx) => {
       const [search, security] = await Promise.all([loadSearch(), loadSecurity()]);
       const parsed = search.parseSearchCommandArgs(args || "");
@@ -564,6 +804,7 @@ export default function (pi: ExtensionAPI): void {
           query: parsed.query,
           urls: parsed.urls,
           thinking: parsed.thinking,
+          cwd: ctx.cwd,
         });
         emitCommandOutput(ctx, result);
       } catch (error) {
@@ -578,8 +819,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("antigravity.fetch", {
-    description:
-      "Read a public web page via the Antigravity crawler (usage: /antigravity.fetch [--raw] <url>)",
+    description: "Read a public web page as Markdown (usage: /antigravity.fetch [--raw] <url>)",
     handler: async (args, ctx) => {
       const [webFetch, security] = await Promise.all([loadWebFetch(), loadSecurity()]);
       const parsed = webFetch.parseFetchCommandArgs(args || "");
@@ -630,6 +870,35 @@ export default function (pi: ExtensionAPI): void {
         );
         emitCommandOutput(ctx, security.redactSecrets(guidance), "warning");
       }
+    },
+  });
+
+  pi.registerCommand("antigravity.doctor", {
+    description: "Show sanitized Antigravity ACP provider diagnostics",
+    handler: async (_args, ctx) => {
+      const d = getLastDiagnostics();
+      const acpSnap = acpManager.getSnapshot();
+      const credits = getAgyCreditsStatus();
+      const lines = [
+        `provider=${PROVIDER_ID}`,
+        `transport=${describeAntigravityTransport()}`,
+        `runtimeCli=${acpSnap.binaryPath || "agy"}`,
+        `acpServerAlive=${acpSnap.alive}`,
+        `acpAgentVersion=${acpSnap.agentVersion || "not-started"}`,
+        `acpSessionId=${acpSnap.sessionId || persistedAcpSessionId || "none"}`,
+        `acpMode=${acpSnap.mode}`,
+        `acpAutoApprove=${acpSnap.autoApprove ? "enabled" : "disabled"}`,
+        `piToolsBridged=${acpSnap.piToolsBridged}`,
+        `aiCreditOverages=${credits.enabled ? "enabled" : "disabled"}`,
+        ...(acpSnap.tierName ? [`acpTier=${acpSnap.tierName}`] : []),
+        `lastResolvedRuntimeModel=${d.resolvedRuntimeModel || "none"}`,
+        `lastEndpoint=${d.endpoint || "none"}`,
+        `lastStatus=${d.status ?? "none"}`,
+        ...(d.latencyMs !== undefined ? [`lastLatencyMs=${d.latencyMs}`] : []),
+        `lastError=${d.error ? redactSecrets(d.error) : "none"}`,
+        "commands=/antigravity.acp /antigravity.usage /antigravity.models /antigravity.credits /antigravity.refresh /antigravity.doctor /antigravity.image /antigravity.search /antigravity.fetch",
+      ];
+      emitCommandOutput(ctx, `Antigravity doctor\n${lines.join("\n")}`);
     },
   });
 }

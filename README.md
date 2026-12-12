@@ -8,23 +8,20 @@
 
 **pi-antigravity** is a [Pi Coding Agent](https://pi.dev) provider that lets Pi talk directly to Google Antigravity / Cloud Code Assist models. Sign in with Google, pick a model, and go. This fork currently exposes `gemini-4-hydrogen` only; see [Models and routing](#models-and-routing). Under the hood it handles OAuth login, native streaming, model routing, and quota diagnostics itself, so it never shells out to an external Antigravity CLI.
 
-Using [OpenCode](https://opencode.ai) instead of Pi? Install the companion plugin [`@rahularya01/opencode-antigravity`](https://www.npmjs.com/package/@rahularya01/opencode-antigravity).
-
-Want to equip Pi with MCP, web access, subagents, and todos? Install [`pi-essentials`](https://github.com/Rahularya01/pi-essentials) (currently in beta), an all-in-one companion extension designed for Pi.
-
-> [!WARNING]
-> **Unofficial integration & Terms of Service risk.** This project is not affiliated with or endorsed by Google. Section 6 of the Google Antigravity Additional Terms of Service prohibits using third-party software, tools, or harnesses to access consumer Antigravity OAuth endpoints, and Google has suspended or disabled consumer accounts for doing so (see [#154](https://github.com/Rahularya01/pi-antigravity/issues/154)). Use this extension at your own risk only with accounts and services you are authorized to access, review the source before granting OAuth permissions, and consider the official `agy` CLI or a licensed Gemini Enterprise setup if account compliance is required.
+- **Account-safe (strictly ACP-only):** Never uses third-party OAuth clients, never spoofs Antigravity wire headers, and never sends direct requests to `cloudcode-pa` endpoints. All authentication, model access, and quota handling go exclusively through your installed official `agy` CLI.
+- **Works like native Pi:** Bridges Pi's active tools (`read`, `write`, `edit`, `bash`, `grep`, `find`, `ls`, `read_url_content`, and custom Pi extensions) to `agy acp` over a local bearer-authenticated loopback MCP server so **Pi itself executes and renders every coding tool** with Pi's diffs, hooks, and permissions.
+- **Live thinking & session continuity:** Syncs Pi's thinking level (`Shift+Tab`) to `agy acp` `thought_level`, streams `agent_thought_chunk` into Pi's collapsible thinking blocks, forwards Pi's registered MCP servers, persists discovered models across restarts, and resumes ACP sessions via `session/load`.
+- **Quota-friendly:** Reuses the persistent ACP session for prompt caching, lets `agy acp` use its built-in `search_web` and `image-generator` directly during Antigravity chats (zero nested session overhead), and reuses a warm idle-reaped helper session for slash commands and non-Antigravity tool calls.
 
 ## Contents
 
 - [Requirements](#requirements)
 - [Install](#install)
 - [Quick start](#quick-start)
-- [Authentication and credential safety](#authentication-and-credential-safety)
 - [Commands](#commands)
 - [Tools](#tools)
-- [Models and routing](#models-and-routing)
 - [Configuration](#configuration)
+- [Upgrading from 0.16.x](#upgrading-from-016x)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 
@@ -32,8 +29,7 @@ Want to equip Pi with MCP, web access, subagents, and todos? Install [`pi-essent
 
 - Node **22.19.0 or later**
 - Pi Coding Agent and Pi AI version **0.80.0 or later**
-- A Google account that can use the relevant Cloud Code Assist / Antigravity services
-- A browser to complete the Google sign-in. Same-machine is best (the browser hits the local callback automatically); on a remote/headless machine, complete sign-in anywhere and paste the resulting callback URL back into Pi (see [Troubleshooting](#troubleshooting)).
+- Official **Antigravity CLI (`agy`)** installed and signed in (`agy login`)
 
 ## Install
 
@@ -51,7 +47,7 @@ pi install git:github.com/Rahularya01/pi-antigravity
 
 On Oh My Pi, install the same package with `omp plugin install npm:pi-antigravity`.
 
-Restart Pi (or run `/reload`) after installation. To update the npm package later, use `pi update npm:pi-antigravity`.
+Restart Pi (or run `/reload`) after installation. To update later, run `pi update npm:pi-antigravity`.
 
 ## Quick start
 
@@ -129,7 +125,7 @@ Model availability, entitlement, quota groups, and resets are returned by the se
 
 ## Tools
 
-### Image generation
+The package registers three optional model-facing tools alongside the provider extension (disable individually via `pi config`, `ANTIGRAVITY_NO_EXTRA_TOOLS=1`, `ANTIGRAVITY_NO_SEARCH_TOOL=1`, `ANTIGRAVITY_NO_IMAGE_TOOL=1`, or `ANTIGRAVITY_NO_FETCH_TOOL=1`):
 
 The extension registers a `generate_image` tool the model can call. Images are written inside the project directory (default `.pi/generated-images/`). Image generation defaults to `gemini-3.1-flash-image`; model availability is account-dependent. Requests use the direct image endpoint, with the legacy streaming endpoint tried on HTTP 404. Existing model and endpoint fallbacks remain available.
 
@@ -227,42 +223,26 @@ To limit which models Pi cycles through, enable specific entries in `~/.pi/agent
 
 ## Configuration
 
-All primary environment variables start with `ANTIGRAVITY_`. The legacy `NOAGY_` prefix is also accepted for compatibility.
+All environment variables start with `ANTIGRAVITY_` (the legacy `NOAGY_` prefix is also accepted).
 
 <!-- prettier-ignore -->
 | Variable | Purpose |
 | --- | --- |
-| `ANTIGRAVITY_BASE_URL` | Override the API base URL. It must be HTTPS, contain no URL credentials, and target an allowed Google APIs host. Ignored for inference once Gemini Enterprise routing is active. |
-| `ANTIGRAVITY_LOCATION` | `eu`, `us`, or `global`. `eu` and `us` send inference only to `businessaicode.<location>.rep.googleapis.com` and never fall back to the consumer `cloudcode-pa` hosts. Also read from `~/.gemini/antigravity-cli/settings.json` when that file stores `location`. |
-| `ANTIGRAVITY_ENTERPRISE` | Set to `1` to force Gemini Enterprise routing, including `global` (`businessaicode.googleapis.com`). |
-| `ANTIGRAVITY_ENTERPRISE_PROJECT` | Google Cloud project id for the selected Gemini Enterprise license. Required when enterprise routing is on. Also read from the CLI settings `project` / `projectId`. |
-| `ANTIGRAVITY_USER_TIER` | License tier id required with enterprise routing. Also read from the CLI settings `userTier`. |
-| `ANTIGRAVITY_PROJECT_ID` | Use a specific Cloud Code Assist project ID instead of discovery or the stable account fallback. |
-| `ANTIGRAVITY_CALLBACK_HOST` | Bind OAuth callback to `127.0.0.1`, `::1`, or `localhost` only. Defaults to `127.0.0.1`. |
-| `ANTIGRAVITY_USER_AGENT` | Override the request user-agent. |
-| `ANTIGRAVITY_RUNTIME_MODEL` | Pin requests to a runtime model ID, bypassing discovered/fallback routing. |
-| `ANTIGRAVITY_CATALOG_REFRESH_INTERVAL_MS` | Override catalog refresh TTL in ms. Defaults to 4 hours (`14400000`). Set to `0` to always refresh. |
-| `ANTIGRAVITY_CLIENT_ID` | Use a custom Google OAuth client ID. |
-| `ANTIGRAVITY_CLIENT_SECRET` | Use a custom Google OAuth client secret. Keep it out of source control and shell history. |
-| `ANTIGRAVITY_PROXY` | Route OAuth and Antigravity API requests through an explicit `http://`, `https://`, or experimental `socks5://` proxy URL using a request-local npm Undici `ProxyAgent`. Unset preserves the default networking behavior. |
-| `ANTIGRAVITY_STREAM_STALL_TIMEOUT_MS` | Maximum silence between stream chunks; default `300000` ms. Set `0` to disable. |
-| `ANTIGRAVITY_CAPACITY_BACKOFF_MS` | Comma-separated backoff steps in ms for load-shaped refusals (generic `429`, `503 No capacity available`); default `3000,8000,15000,25000`. Invalid entries are ignored. |
-| `ANTIGRAVITY_CAPACITY_ATTEMPTS` | Total attempts across the capacity ladder, `1`–`10`; defaults to the number of backoff steps plus one. |
-| `ANTIGRAVITY_STREAM_HEADER_TIMEOUT_MS` | Response-header deadline; default `180000` ms. Set `0` to disable. |
-| `ANTIGRAVITY_NO_KEEPALIVE` | Set to `1` to skip the keep-alive connection pool. |
-| `ANTIGRAVITY_NO_PREWARM` | Set to `1` to skip the TLS pre-warm request made on the first Antigravity request. |
-| `ANTIGRAVITY_INLINE_SYSTEM` | `1` / `true` / `on` forces folding the system prompt into the first user turn; `0` / `false` / `off` keeps wire-native `systemInstruction`; unset folds automatically whenever the assembled system parts exceed 126 characters (also honors `ANTIGRAVITY_PROMPT_GUARD=off`). |
-| `ANTIGRAVITY_NO_EXTRA_TOOLS` | Set to `1` to stop registering the model-facing `google_search`, `read_url_content`, and `generate_image` tools. The `/antigravity.search`, `/antigravity.fetch`, and `/antigravity.image` commands stay available. |
-| `ANTIGRAVITY_USE_CREDITS` | Set to `1` (or `0`) to explicitly enable (or disable) automatic AI credit overages when standard quota is depleted. Defaults to inheriting `useG1Credits` from `~/.gemini/antigravity-cli/settings.json` only when that file sets the flag. Otherwise credit overages stay off. |
-| `ANTIGRAVITY_NO_SEARCH_TOOL` | Set to `1` to skip only the `google_search` tool, e.g. when another extension provides web search. |
-| `ANTIGRAVITY_NO_FETCH_TOOL` | Set to `1` to skip only the `read_url_content` tool, e.g. when another extension already fetches URLs. |
-| `ANTIGRAVITY_NO_IMAGE_TOOL` | Set to `1` to skip only the `generate_image` tool. |
-| `ANTIGRAVITY_WEB_FETCH_MAX_CHARS` | Character budget for one `read_url_content` result. Defaults to 60000, roughly 15k tokens. |
-| `ANTIGRAVITY_DEFER_TOOLS` | Set to `1` to register `google_search`, `read_url_content`, and `generate_image` as deferred: they aren't declared to the model, but codemode scripts can call them and `tool_search` can load them. Needs `codemode` or `tool_search` active, e.g. `"defaultTools": ["+codemode"]`. Requires Pi 0.99.2+; older Pi keeps them direct. |
+| `ANTIGRAVITY_ACP_BIN` | Explicit path or command name for the official `agy` CLI executable. Defaults to `agy` on `PATH` (or `~/.local/bin/agy`). |
+| `ANTIGRAVITY_ACP_MODE` | Initial ACP mode: `default` (ask per permissions), `accept-edits`, `auto`, or `plan`. |
+| `ANTIGRAVITY_ACP_AUTO_APPROVE` | Set to `1` to automatically approve native ACP permission requests (useful for headless / `pi -p` runs). Also honors `ANTIGRAVITY_ACP_DANGEROUSLY_SKIP_PERMISSIONS=1`. |
+| `ANTIGRAVITY_ACP_SANDBOX` | Set to `1` to pass `--sandbox` when launching `agy acp`. |
+| `ANTIGRAVITY_ACP_ADD_DIRS` | Path-delimiter-separated extra workspace directories passed via `--add-dir` to `agy acp`. |
+| `ANTIGRAVITY_WEB_FETCH_MAX_CHARS` | Character budget for `read_url_content` / `/antigravity.fetch` before spilling to a temp file (default `60000`). |
+| `ANTIGRAVITY_NO_EXTRA_TOOLS` | Set to `1` to disable registering `google_search`, `generate_image`, and `read_url_content` tools (slash commands stay available). |
+| `ANTIGRAVITY_NO_SEARCH_TOOL` | Set to `1` to disable only `google_search`. |
+| `ANTIGRAVITY_NO_FETCH_TOOL` | Set to `1` to disable only `read_url_content`. |
+| `ANTIGRAVITY_NO_IMAGE_TOOL` | Set to `1` to disable only `generate_image`. |
+| `ANTIGRAVITY_DEFER_TOOLS` | Set to `1` to register extra tools with `exposure: "deferred"`. |
 
-`pi config` can disable each model-facing tool without disabling the provider. The package loads four extension resources: `src/index.ts` (provider, OAuth, and slash commands), `src/features/google-search.ts` (`google_search`), `src/features/read-url-content.ts` (`read_url_content`), and `src/features/generate-image.ts` (`generate_image`). Turn off a feature resource there to stop registering that tool. `/antigravity.search`, `/antigravity.fetch`, and `/antigravity.image` stay available from the provider extension.
+## Upgrading from 0.16.x
 
-Environment variables still force a loaded tool off, including in scripts and headless runs. They cannot turn a resource back on after `pi config` disables it, because that file is not loaded. Either control is enough to hide the tool from the model. Run `/reload` after changing `pi config`.
+Starting in **0.17.0**, `pi-antigravity` is strictly ACP-only:
 
 By default, the provider tries `https://daily-cloudcode-pa.googleapis.com` and then `https://cloudcode-pa.googleapis.com`. Prefer the built-in OAuth client unless you have a reason to use your own credentials.
 
@@ -308,7 +288,7 @@ Provider requests reuse a keep-alive connection pool when the runtime supports i
 
 ## Development
 
-This repo uses [Yarn 4](https://yarnpkg.com/) via Corepack for install, scripts, and CI. The published extension itself runs on Node (Pi's CLI).
+This repo uses [Yarn 4](https://yarnpkg.com/) via Corepack for install, scripts, and CI:
 
 ```bash
 corepack enable
@@ -316,11 +296,11 @@ yarn install --immutable
 yarn check
 ```
 
-For an optional live fetch check, run `yarn smoke:fetch` after `/login antigravity`. It exercises the registered tool on three public URLs and checks that reading a saved page needs neither network nor credentials. Missing expected page text is a failure unless explicit retrieval failures explain a degraded copy, which is an upstream-availability warning. An unobserved MDN canonical alias is also a warning; when that alias is observed, redirect provenance is checked. It uses saved Pi credentials (`PI_AUTH_PATH` can select another auth file), leaves saved pages in the temp directory, and is excluded from `yarn check` and default CI. Exit codes: 0 for successful coverage, 1 for integration failures, 2 when upstream availability limits coverage, no page passes, or no saved page can be checked.
+To run the live 7-feature ACP smoke test against your local `agy` binary:
 
-Installs are hardened against common supply-chain attacks: lifecycle scripts are off, lockfile checksums must match the npm registry, and package versions younger than three days are rejected. Do not add a second registry or enable `enableScripts` without a review.
-
-The package declares its Pi extension in `package.json` under `pi.extensions`. See the [Pi package documentation](https://pi.dev/docs/latest/packages) for package installation, manifest, and gallery conventions.
+```bash
+yarn smoke:acp
+```
 
 ## Support the project
 
